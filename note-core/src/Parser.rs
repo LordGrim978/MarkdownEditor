@@ -1,4 +1,9 @@
+use core::range::RangeInclusive;
+
+use crate::Lexer::Token;
+
 enum Nodes {
+    Root,
     Blockquote,
     Break,
     Code,
@@ -14,10 +19,18 @@ enum Nodes {
     List,
     ListItem,
     Paragraph,
-    Root,
     Strong,
     Text,
     ThematicBreak,
 }
 
+struct Ast {
+    node: Nodes,
+    children: Vec<Ast>,
+}
+
 enum ReferenceType {}
+
+struct Parser {
+    tokens: Vec<Token>,
+}

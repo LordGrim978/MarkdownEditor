@@ -1,13 +1,13 @@
 use std::{
     fs::File,
-    io::{BufRead, BufReader, Read},
+    io::{BufReader, Read},
 };
 use thiserror::Error;
 use tracing::{Level, event};
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone)]
-enum Token {
-    Text(String),
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub enum TokenKind {
+    Text,
     WhiteSpace,
     NewLine,
     Indent,
@@ -27,18 +27,31 @@ enum Token {
     Pipe,
     Backslash,
 }
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Token {
+    kind: TokenKind,
+    start: usize,
+    end: usize,
+}
+
+impl Token {
+    pub fn new(kind: TokenKind, start: usize, end: usize) -> Self {
+        Self { kind, start, end }
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum LexerError {
     #[error("Reading File from Disk failed")]
     ReadingFileError(#[from] std::io::Error),
 }
 
-struct Lexer {
+pub struct Lexer {
     to_lex_string: String,
 }
 
 impl Lexer {
-    fn new(path: &str) -> Result<Self, LexerError> {
+    pub fn new(path: &str) -> Result<Self, LexerError> {
         let file = File::open(path)?;
         let mut buf_reader = BufReader::new(file);
         let mut contents = String::new();
@@ -48,55 +61,53 @@ impl Lexer {
             to_lex_string: contents,
         })
     }
-    fn new_from_str(string: String) -> Self {
+    pub fn new_from_str(string: String) -> Self {
         Self {
             to_lex_string: string,
         }
     }
-    fn match_char(next_char: char) -> Token {
+    fn match_char(next_char: char) -> TokenKind {
         match next_char {
-            ' ' => Token::WhiteSpace,
-            '\n' => Token::NewLine,
-            '\t' => Token::Indent,
-            '*' => Token::Asterisk,
-            '_' => Token::Underscore,
-            '#' => Token::Hash,
-            '\'' => Token::Backtick,
-            '~' => Token::Tilde,
-            '-' => Token::Dash,
-            '+' => Token::Plus,
-            '>' => Token::GreaterThan,
-            '[' => Token::LeftBracket,
-            ']' => Token::RightBracket,
-            '(' => Token::LeftParen,
-            ')' => Token::RightParen,
-            '!' => Token::Exclamation,
-            '|' => Token::Pipe,
-            '\\' => Token::Backslash,
-            _ => Token::Text(next_char.to_string()),
+            ' ' => TokenKind::WhiteSpace,
+            '\n' => TokenKind::NewLine,
+            '\t' => TokenKind::Indent,
+            '*' => TokenKind::Asterisk,
+            '_' => TokenKind::Underscore,
+            '#' => TokenKind::Hash,
+            '\'' => TokenKind::Backtick,
+            '~' => TokenKind::Tilde,
+            '-' => TokenKind::Dash,
+            '+' => TokenKind::Plus,
+            '>' => TokenKind::GreaterThan,
+            '[' => TokenKind::LeftBracket,
+            ']' => TokenKind::RightBracket,
+            '(' => TokenKind::LeftParen,
+            ')' => TokenKind::RightParen,
+            '!' => TokenKind::Exclamation,
+            '|' => TokenKind::Pipe,
+            '\\' => TokenKind::Backslash,
+            _ => TokenKind::Text,
         }
     }
 
-    fn lex_file(self) -> Vec<Token> {
+    pub fn lex_file(self) -> Vec<Token> {
         let mut lexed_file: Vec<Token> = Vec::with_capacity(2 << 6);
 
-        let lines = self.to_lex_string.lines();
-        for line in lines {
-            for char in line.chars() {
-                let token = Lexer::match_char(char);
+        let chars = self.to_lex_string.chars().enumerate();
+        for (index, char) in chars {
+            let token = Lexer::match_char(char);
 
-                if let Token::Text(string) = &token
-                    && let Some(token_vec) = lexed_file.last()
-                {
-                    let token_deref = token_vec.clone();
-                    if let Token::Text(mut str_vec) = token_deref {
-                        str_vec.push_str(string);
-                    } else {
-                        lexed_file.push(token);
-                    }
-                } else {
-                    lexed_file.push(token);
-                }
+            let last = lexed_file.last_mut();
+            if let Some(inner) = last
+                && inner.kind == token
+            {
+                inner.end += 1;
+            } else {
+                lexed_file.push(Token {
+                    kind: token,
+                    start: index,
+                    end: index,
+                });
             }
         }
 
@@ -120,9 +131,9 @@ mod tests {
         assert_eq!(
             lex_string("A A"),
             vec![
-                Token::Text(String::from("A")),
-                Token::WhiteSpace,
-                Token::Text(String::from("A"))
+                Token::new(TokenKind::Text, 0, 0),
+                Token::new(TokenKind::WhiteSpace, 1, 1),
+                Token::new(TokenKind::Text, 2, 2),
             ]
         );
     }
@@ -130,7 +141,11 @@ mod tests {
     fn test_pipe() {
         assert_eq!(
             lex_string("| ||"),
-            vec![Token::Pipe, Token::WhiteSpace, Token::Pipe, Token::Pipe,]
+            vec![
+                Token::new(TokenKind::Pipe, 0, 0),
+                Token::new(TokenKind::WhiteSpace, 1, 1),
+                Token::new(TokenKind::Pipe, 2, 3),
+            ]
         );
     }
     #[test]
@@ -138,10 +153,9 @@ mod tests {
         assert_eq!(
             lex_string("* **"),
             vec![
-                Token::Asterisk,
-                Token::WhiteSpace,
-                Token::Asterisk,
-                Token::Asterisk,
+                Token::new(TokenKind::Asterisk, 0, 0),
+                Token::new(TokenKind::WhiteSpace, 1, 1),
+                Token::new(TokenKind::Asterisk, 2, 3),
             ]
         );
     }
@@ -150,10 +164,9 @@ mod tests {
         assert_eq!(
             lex_string("_ __"),
             vec![
-                Token::Underscore,
-                Token::WhiteSpace,
-                Token::Underscore,
-                Token::Underscore,
+                Token::new(TokenKind::Underscore, 0, 0),
+                Token::new(TokenKind::WhiteSpace, 1, 1),
+                Token::new(TokenKind::Underscore, 2, 3),
             ]
         );
     }
@@ -161,21 +174,30 @@ mod tests {
     fn test_hash() {
         assert_eq!(
             lex_string(" ##"),
-            vec![Token::WhiteSpace, Token::Hash, Token::Hash,]
+            vec![
+                Token::new(TokenKind::WhiteSpace, 0, 0),
+                Token::new(TokenKind::Hash, 1, 2),
+            ]
         );
     }
     #[test]
     fn test_backtick() {
         assert_eq!(
             lex_string(" ''"),
-            vec![Token::WhiteSpace, Token::Backtick, Token::Backtick,]
+            vec![
+                Token::new(TokenKind::WhiteSpace, 0, 0),
+                Token::new(TokenKind::Backtick, 1, 2),
+            ]
         );
     }
     #[test]
     fn test_tilde() {
         assert_eq!(
             lex_string(" ~~"),
-            vec![Token::WhiteSpace, Token::Tilde, Token::Backtick,]
+            vec![
+                Token::new(TokenKind::WhiteSpace, 0, 0),
+                Token::new(TokenKind::Tilde, 1, 2),
+            ]
         );
     }
 }
