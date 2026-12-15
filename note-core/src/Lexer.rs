@@ -200,4 +200,27 @@ mod tests {
             ]
         );
     }
+    #[test]
+    fn test_lorem_ipsum() {
+        assert_eq!(
+            lex_string("Lorem ipsum."),
+            vec![
+                Token {
+                    kind: TokenKind::Text,
+                    start: 0,
+                    end: 4
+                },
+                Token {
+                    kind: TokenKind::WhiteSpace,
+                    start: 5,
+                    end: 5
+                },
+                Token {
+                    kind: TokenKind::Text,
+                    start: 6,
+                    end: 11
+                }
+            ]
+        );
+    }
 }
