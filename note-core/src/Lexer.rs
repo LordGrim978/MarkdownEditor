@@ -18,6 +18,7 @@ pub enum TokenKind {
     Tilde,
     Dash,
     Plus,
+    Equal,
     GreaterThan,
     LeftBracket,
     RightBracket,
@@ -29,7 +30,7 @@ pub enum TokenKind {
 }
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub struct Token {
-    kind: TokenKind,
+    pub kind: TokenKind,
     start: usize,
     end: usize,
 }
@@ -78,6 +79,7 @@ impl Lexer {
             '~' => TokenKind::Tilde,
             '-' => TokenKind::Dash,
             '+' => TokenKind::Plus,
+            '=' => TokenKind::Equal,
             '>' => TokenKind::GreaterThan,
             '[' => TokenKind::LeftBracket,
             ']' => TokenKind::RightBracket,
@@ -117,7 +119,6 @@ impl Lexer {
 
 #[cfg(test)]
 mod tests {
-    // Note this useful idiom: importing names from outer (for mod tests) scope.
     use super::*;
 
     fn lex_string(to_test_str: &str) -> Vec<Token> {
