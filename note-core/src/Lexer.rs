@@ -28,6 +28,13 @@ pub enum TokenKind {
     Pipe,
     Backslash,
 }
+
+impl TokenKind {
+    pub fn is_equal(self) -> bool {
+        self == TokenKind::Equal
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub struct Token {
     pub kind: TokenKind,

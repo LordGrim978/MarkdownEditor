@@ -1,5 +1,5 @@
-use std::cell::RefCell;
 use std::collections::HashSet;
+use std::{cell::RefCell, vec};
 
 use crate::Lexer::{Token, TokenKind};
 
@@ -33,7 +33,9 @@ enum BlockTypes {
     Blockquote,
     Break,
     Code,
+    IndentedCode,
     Heading(HeadingDepth),
+    SetextHeading,
     List,
     ListItem,
     Paragraph,
@@ -92,68 +94,80 @@ impl Parser {
     fn parse(&mut self, nodes: &[Token]) {
         let mut opened_blocks = HashSet::new();
         let mut last_line_empty = false;
+        let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
 
-        for (line_count, token) in nodes.iter().enumerate() {
-            if token.kind == TokenKind::Backtick && (token.end - token.start) == 2 {
-                if opened_blocks.contains(&BlockTypes::Code) {
-                    let last_node = self.ast.children.last().expect("Should be Code Block");
-                    last_node.borrow_mut().node.line_end = line_count;
-                    opened_blocks.clear();
-                } else {
-                    opened_blocks.insert(BlockTypes::Code);
-                    self.ast.children.push(RefCell::new(BlockAst {
-                        node: Block {
-                            kind: BlockTypes::Code,
-                            line_start: line_count,
-                            line_end: line_count,
-                            leaf_blocks: vec![],
-                        },
-                        children: vec![],
-                    }));
-                }
+        for (line_count, token) in tokens_by_line.enumerate() {
+            let first_token = token.first();
+            if first_token.is_none() {
+                last_line_empty == true;
                 continue;
             }
-            if opened_blocks.contains(&BlockTypes::Code) {
-                // Block no new Block may Start
-                continue;
-            }
-            if line_tokens.starts_with(&[TokenKind::GreaterThan]) {
-                opened_blocks.insert(BlockTypes::Blockquote);
-            }
-            if line_tokens.starts_with(&[TokenKind::Equal]) {
-                todo!("IMplement Checking for Setext Heading")
-            }
-            if line_tokens.starts_with(&[TokenKind::Dash]) {
-                todo!(
-                    "IMplement Checking for Setext Heading while Checking that it isnt a list and isnt a thematic break"
-                )
-            }
-            for i in (0..6).rev() {
-                let mut start = vec![TokenKind::Hash; (i + 1)];
-                start.push(TokenKind::WhiteSpace);
-                if line_tokens.starts_with(&start) {
-                    self.ast.children.push(RefCell::new(BlockAst {
-                        node: Block {
-                            kind: BlockTypes::Heading(
-                                HeadingDepth::from_usize(1)
-                                    .expect("Invalid Heading Found, somehow"),
+            let valid_first_token: Token = *first_token.unwrap();
+            let delta = valid_first_token.end - valid_first_token.start + 1;
+
+            match valid_first_token.kind {
+                TokenKind::Hash => {
+                    if delta <= 6
+                        && token
+                            .get(1)
+                            .is_some_and(|second_token| second_token.kind == TokenKind::WhiteSpace)
+                    {
+                        self.extend_block(
+                            line_count,
+                            BlockTypes::Heading(
+                                HeadingDepth::from_usize(delta)
+                                    .expect("Should not have More than 6 Hash"),
                             ),
-                            line_start: line_count,
-                            line_end: line_count,
-                            leaf_blocks: vec![],
-                        },
-                        children: vec![],
-                    }));
-                    opened_blocks.clear();
-                    break;
+                        )
+                    }
                 }
-            }
-            if line_tokens.starts_with(&[TokenKind::WhiteSpace]) {}
-            if line_tokens.starts_with(&[TokenKind::Pipe]) {
-                todo!("IMplement Checking for Table")
-            }
+                TokenKind::Equal => {
+                    if token.iter().map(|tok| tok.kind).all(TokenKind::is_equal) && token.len() >= 2
+                    {
+                        self.extend_block(line_count, BlockTypes::SetextHeading);
+                    }
+                }
+                TokenKind::GreaterThan => self.extend_block(line_count, BlockTypes::Blockquote),
+                TokenKind::Indent => self.extend_block(line_count, BlockTypes::IndentedCode),
+                TokenKind::Backtick => {
+                    if delta >= 3 {
+                        self.extend_block(line_count, BlockTypes::Code);
+                    }
+                }
+                TokenKind::Dash => todo!(),
+                TokenKind::Asterisk => todo!(),
+                TokenKind::Underscore => todo!(),
+                TokenKind::WhiteSpace => todo!(),
+                TokenKind::Tilde => todo!(),
+                TokenKind::Plus => todo!(),
+                TokenKind::LeftBracket => todo!(),
+                TokenKind::RightBracket => todo!(),
+                TokenKind::LeftParen => todo!(),
+                TokenKind::RightParen => todo!(),
+                TokenKind::Pipe => todo!(),
+                TokenKind::Backslash => todo!(),
+                TokenKind::Exclamation => todo!(),
+                TokenKind::Text => {}
+                TokenKind::NewLine => todo!(),
+            };
+        }
+    }
 
-            last_line_empty = line_tokens.is_empty()
+    fn extend_block(&mut self, line_count: usize, block_type: BlockTypes) {
+        if let Some(last) = self.ast.children.last()
+            && last.borrow().node.kind == block_type
+        {
+            last.borrow_mut().node.line_end = line_count;
+        } else {
+            self.ast.children.push(RefCell::new(BlockAst {
+                node: Block {
+                    kind: BlockTypes::Code,
+                    line_start: line_count,
+                    line_end: line_count,
+                    leaf_blocks: vec![],
+                },
+                children: vec![],
+            }));
         }
     }
 }
