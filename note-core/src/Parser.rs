@@ -90,27 +90,11 @@ impl Parser {
         }
     }
     fn parse(&mut self, nodes: &[Token]) {
-        let split_by_lines = nodes.split(|token| token.kind == TokenKind::NewLine);
-
         let mut opened_blocks = HashSet::new();
         let mut last_line_empty = false;
 
-        for (line_count, line) in split_by_lines.enumerate() {
-            let mut line_tokens = line
-                .iter()
-                .map(|token| token.kind)
-                .collect::<Vec<TokenKind>>();
-
-            for _ in 0..3 {
-                if line_tokens.first() == Some(&TokenKind::WhiteSpace) {
-                    line_tokens.remove(0);
-                }
-            }
-            if line_tokens.starts_with(&[
-                TokenKind::Backtick,
-                TokenKind::Backtick,
-                TokenKind::Backtick,
-            ]) {
+        for (line_count, token) in nodes.iter().enumerate() {
+            if token.kind == TokenKind::Backtick && (token.end - token.start) == 2 {
                 if opened_blocks.contains(&BlockTypes::Code) {
                     let last_node = self.ast.children.last().expect("Should be Code Block");
                     last_node.borrow_mut().node.line_end = line_count;

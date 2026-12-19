@@ -31,8 +31,8 @@ pub enum TokenKind {
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub struct Token {
     pub kind: TokenKind,
-    start: usize,
-    end: usize,
+    pub start: usize,
+    pub end: usize,
 }
 
 impl Token {
@@ -102,6 +102,7 @@ impl Lexer {
             let last = lexed_file.last_mut();
             if let Some(inner) = last
                 && inner.kind == token
+                && token != TokenKind::NewLine
             {
                 inner.end += 1;
             } else {
@@ -184,7 +185,7 @@ mod tests {
     #[test]
     fn test_backtick() {
         assert_eq!(
-            lex_string(" ''"),
+            lex_string(" ``"),
             vec![
                 Token::new(TokenKind::WhiteSpace, 0, 0),
                 Token::new(TokenKind::Backtick, 1, 2),
@@ -198,6 +199,16 @@ mod tests {
             vec![
                 Token::new(TokenKind::WhiteSpace, 0, 0),
                 Token::new(TokenKind::Tilde, 1, 2),
+            ]
+        );
+    }
+    #[test]
+    fn test_newline() {
+        assert_eq!(
+            lex_string("\n\n"),
+            vec![
+                Token::new(TokenKind::NewLine, 0, 0),
+                Token::new(TokenKind::NewLine, 1, 1),
             ]
         );
     }
