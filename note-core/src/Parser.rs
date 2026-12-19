@@ -1,3 +1,4 @@
+use core::str;
 use std::collections::HashSet;
 use std::{cell::RefCell, vec};
 
@@ -36,7 +37,8 @@ enum BlockTypes {
     IndentedCode,
     Heading(HeadingDepth),
     SetextHeading,
-    List,
+    ListOrdered,
+    ListUnordered,
     ListItem,
     Paragraph,
     ThematicBreak,
@@ -91,8 +93,8 @@ impl Parser {
             },
         }
     }
-    fn parse(&mut self, nodes: &[Token]) {
-        let mut opened_blocks = HashSet::new();
+    fn parse_block(&mut self, nodes: &[Token], reference_string_chars: &[char]) {
+        //let mut opened_blocks = HashSet::new();
         let mut last_line_empty = false;
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
 
@@ -112,11 +114,10 @@ impl Parser {
                             .get(1)
                             .is_some_and(|second_token| second_token.kind == TokenKind::WhiteSpace)
                     {
-                        self.extend_block(
+                        self.extend_or_close_block(
                             line_count,
                             BlockTypes::Heading(
-                                HeadingDepth::from_usize(delta)
-                                    .expect("Should not have More than 6 Hash"),
+                                HeadingDepth::from_usize(delta).expect("Should e More than 6 Hash"),
                             ),
                         )
                     }
@@ -124,36 +125,56 @@ impl Parser {
                 TokenKind::Equal => {
                     if token.iter().map(|tok| tok.kind).all(TokenKind::is_equal) && token.len() >= 2
                     {
-                        self.extend_block(line_count, BlockTypes::SetextHeading);
+                        self.extend_or_close_block(line_count, BlockTypes::SetextHeading);
                     }
                 }
-                TokenKind::GreaterThan => self.extend_block(line_count, BlockTypes::Blockquote),
-                TokenKind::Indent => self.extend_block(line_count, BlockTypes::IndentedCode),
-                TokenKind::Backtick => {
+                TokenKind::GreaterThan => {
+                    self.extend_or_close_block(line_count, BlockTypes::Blockquote)
+                }
+                TokenKind::Indent => {
+                    self.extend_or_close_block(line_count, BlockTypes::IndentedCode)
+                }
+                TokenKind::Backtick | TokenKind::Tilde => {
                     if delta >= 3 {
-                        self.extend_block(line_count, BlockTypes::Code);
+                        self.extend_or_close_block(line_count, BlockTypes::Code);
                     }
                 }
-                TokenKind::Dash => todo!(),
-                TokenKind::Asterisk => todo!(),
-                TokenKind::Underscore => todo!(),
-                TokenKind::WhiteSpace => todo!(),
-                TokenKind::Tilde => todo!(),
-                TokenKind::Plus => todo!(),
-                TokenKind::LeftBracket => todo!(),
-                TokenKind::RightBracket => todo!(),
-                TokenKind::LeftParen => todo!(),
-                TokenKind::RightParen => todo!(),
-                TokenKind::Pipe => todo!(),
-                TokenKind::Backslash => todo!(),
-                TokenKind::Exclamation => todo!(),
-                TokenKind::Text => {}
-                TokenKind::NewLine => todo!(),
+                TokenKind::Text => {
+                    // Check for Ordered List
+                    let text =
+                        &reference_string_chars[valid_first_token.start..=valid_first_token.end];
+                    fn is_number_last_removed(str_slice: &[char]) -> bool {
+                        let mut str: String = str_slice.iter().collect();
+                        str.remove(str.len());
+                        let parsed: bool = str.parse::<i32>().is_ok();
+                        parsed
+                    }
+                    let last: Option<char> = text.last().cloned();
+                    if Some('.') == last || Some(')') == last {
+                        if is_number_last_removed(text) {
+                            self.extend_or_close_block(line_count, BlockTypes::ListOrdered);
+                        }
+                    }
+                }
+                TokenKind::Dash => {}
+                TokenKind::Asterisk => {}
+                TokenKind::Plus => {}
+                TokenKind::Underscore => {}
+                TokenKind::Pipe => {}
+
+                TokenKind::WhiteSpace => {}
+                TokenKind::NewLine => {}
+                TokenKind::LeftBracket
+                | TokenKind::Exclamation
+                | TokenKind::Backslash
+                | TokenKind::RightBracket
+                | TokenKind::LeftParen
+                | TokenKind::RightParen => {}
             };
         }
     }
 
-    fn extend_block(&mut self, line_count: usize, block_type: BlockTypes) {
+    fn extend_or_close_block(&mut self, line_count: usize, block_type: BlockTypes) {
         if let Some(last) = self.ast.children.last()
             && last.borrow().node.kind == block_type
         {
@@ -180,15 +201,17 @@ mod tests {
         let lexer = crate::Lexer::Lexer::new_from_str(string.to_string());
 
         let mut parser = Parser::new();
+        let lexer_ouput = lexer.lex_file();
+        println!("{:?}", lexer_ouput);
 
-        parser.parse(&lexer.lex_file());
+        parser.parse_block(&lexer_ouput, &string.chars().collect::<Vec<_>>()[..]);
 
         parser.ast
     }
 
     #[test]
     fn parse_code_block() {
-        let ast = parser_string("```\n \n \n \n \n ```");
+        let ast = parser_string("```\n Nothing \n```");
 
         println!("{:?}", ast);
 
