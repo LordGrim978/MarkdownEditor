@@ -12,6 +12,20 @@ enum HeadingDepth {
     HeadingDepth6,
 }
 
+impl HeadingDepth {
+    fn from_usize(number_hash: usize) -> Option<HeadingDepth> {
+        match number_hash {
+            1 => Some(HeadingDepth::HeadingDepth1),
+            2 => Some(HeadingDepth::HeadingDepth2),
+            3 => Some(HeadingDepth::HeadingDepth3),
+            4 => Some(HeadingDepth::HeadingDepth4),
+            5 => Some(HeadingDepth::HeadingDepth5),
+            6 => Some(HeadingDepth::HeadingDepth6),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 enum BlockTypes {
     Root,
@@ -57,16 +71,35 @@ struct Parser {
 }
 
 impl Parser {
-    fn parser(&self, nodes: &Vec<Token>, token_range_low: usize, token_range_high: usize) {
+    fn new() -> Self {
+        Self {
+            ast: BlockAst {
+                node: Block {
+                    kind: BlockTypes::Root,
+                    line_start: 0,
+                    line_end: usize::MAX,
+                    leaf_blocks: vec![],
+                },
+                children: vec![],
+            },
+        }
+    }
+    fn parser(&mut self, nodes: &[Token]) {
         let split_by_lines = nodes.split(|token| token.kind == TokenKind::NewLine);
 
         let mut opened_blocks = HashSet::new();
+        let mut last_line_empty = false;
 
-        for line in split_by_lines {
-            let line_tokens = line
+        for (line_count, line) in split_by_lines.enumerate() {
+            let mut line_tokens = line
                 .iter()
                 .map(|token| token.kind)
                 .collect::<Vec<TokenKind>>();
+            for _ in 0..3 {
+                if line_tokens.first() == Some(&TokenKind::WhiteSpace) {
+                    line_tokens.remove(0);
+                }
+            }
             if line_tokens.starts_with(&[
                 TokenKind::Backtick,
                 TokenKind::Backtick,
@@ -77,6 +110,10 @@ impl Parser {
                 } else {
                     opened_blocks.insert(BlockTypes::Code);
                 }
+                continue;
+            }
+            if opened_blocks.contains(&BlockTypes::Code) {
+                // In a code Block no new Block may Start
                 continue;
             }
             if line_tokens.starts_with(&[TokenKind::GreaterThan]) {
@@ -90,13 +127,32 @@ impl Parser {
                     "IMplement Checking for Setext Heading while Checking that it isnt a list and isnt a thematic break"
                 )
             }
+            for i in (0..6).rev() {
+                let mut start = vec![TokenKind::Hash; (i + 1)];
+                start.push(TokenKind::WhiteSpace);
+                if line_tokens.starts_with(&start) {
+                    self.ast.children.push(BlockAst {
+                        node: Block {
+                            kind: BlockTypes::Heading(
+                                HeadingDepth::from_usize(1)
+                                    .expect("Invalid Heading Found, somehow"),
+                            ),
+                            line_start: line_count,
+                            line_end: line_count,
+                            leaf_blocks: vec![],
+                        },
+                        children: vec![],
+                    });
+                    opened_blocks.clear();
+                    break;
+                }
+            }
             if line_tokens.starts_with(&[TokenKind::WhiteSpace]) {}
             if line_tokens.starts_with(&[TokenKind::Pipe]) {
                 todo!("IMplement Checking for Table")
             }
-            if line_tokens.starts_with(&[TokenKind::Hash]) {
-                BlockTypes::Heading(HeadingDepth::HeadingDepth1);
-            }
+
+            last_line_empty = line_tokens.is_empty()
         }
     }
 }
