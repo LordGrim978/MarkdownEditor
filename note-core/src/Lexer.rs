@@ -5,7 +5,7 @@ use std::{
 use thiserror::Error;
 use tracing::{Level, event};
 
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum TokenKind {
     Text,
     WhiteSpace,
@@ -28,7 +28,7 @@ pub enum TokenKind {
     Pipe,
     Backslash,
 }
-#[derive(Debug, PartialEq, Eq, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub struct Token {
     pub kind: TokenKind,
     start: usize,

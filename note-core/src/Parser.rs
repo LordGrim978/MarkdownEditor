@@ -28,8 +28,9 @@ struct Block {
     kind: BlockTypes,
     line_start: usize,
     line_end: usize,
+    leaf_blocks: Vec<LeafBlock>,
 }
-enum InlineTypes {
+enum LeafTypes {
     Definition,
     Emphasis,
     Image,
@@ -40,8 +41,8 @@ enum InlineTypes {
     Strong,
     Text,
 }
-struct InlineBlock {
-    kind: InlineTypes,
+struct LeafBlock {
+    kind: LeafTypes,
     start: usize,
     end: usize,
 }
@@ -51,62 +52,51 @@ struct BlockAst {
     children: Vec<BlockAst>,
 }
 
-struct Parser {}
+struct Parser {
+    ast: BlockAst,
+}
 
 impl Parser {
-    fn parser(&self, nodes: &Vec<Token>) {
-        let root = BlockAst {
-            node: Block {
-                kind: BlockTypes::Root,
-                line_start: 0,
-                line_end: usize::MAX,
-            },
-            children: vec![],
-        };
-
+    fn parser(&self, nodes: &Vec<Token>, token_range_low: usize, token_range_high: usize) {
         let split_by_lines = nodes.split(|token| token.kind == TokenKind::NewLine);
+
         let mut opened_blocks = HashSet::new();
 
         for line in split_by_lines {
-            if let Some(first_token) = line.get(0) {
-                match first_token.kind {
-                    TokenKind::Hash => BlockTypes::Heading(HeadingDepth::HeadingDepth1),
-                    TokenKind::Backtick => {
-                        self.open_close_block(&mut opened_blocks, BlockTypes::Code)
-                    }
-                    TokenKind::Equal => {
-                        todo!("IMplement Checking for Setext Heading")
-                    }
-                    TokenKind::Dash => {
-                        todo!(
-                            "IMplement Checking for Setext Heading while Checking that it isnt a list and isnt a thematic break"
-                        )
-                    }
-                    TokenKind::WhiteSpace => {
-                        todo!("IMplement Checking for indentet Code Block")
-                    }
-                    TokenKind::Pipe => {
-                        todo!("IMplement Checking for Table")
-                    }
-                    TokenKind::GreaterThan => {
-                        self.open_close_block(&mut opened_blocks, BlockTypes::Blockquote)
-                    }
-                    _ => BlockTypes::Paragraph,
-                };
+            let line_tokens = line
+                .iter()
+                .map(|token| token.kind)
+                .collect::<Vec<TokenKind>>();
+            if line_tokens.starts_with(&[
+                TokenKind::Backtick,
+                TokenKind::Backtick,
+                TokenKind::Backtick,
+            ]) {
+                if opened_blocks.contains(&BlockTypes::Code) {
+                    opened_blocks.clear();
+                } else {
+                    opened_blocks.insert(BlockTypes::Code);
+                }
+                continue;
             }
-        }
-    }
-    fn open_close_block(
-        &self,
-        opened_blocks: &mut HashSet<BlockTypes>,
-        block_to_check: BlockTypes,
-    ) -> BlockTypes {
-        if opened_blocks.contains(&block_to_check) {
-            opened_blocks.remove(&block_to_check);
-            BlockTypes::Paragraph
-        } else {
-            opened_blocks.insert(block_to_check.clone());
-            block_to_check
+            if line_tokens.starts_with(&[TokenKind::GreaterThan]) {
+                opened_blocks.insert(BlockTypes::Blockquote);
+            }
+            if line_tokens.starts_with(&[TokenKind::Equal]) {
+                todo!("IMplement Checking for Setext Heading")
+            }
+            if line_tokens.starts_with(&[TokenKind::Dash]) {
+                todo!(
+                    "IMplement Checking for Setext Heading while Checking that it isnt a list and isnt a thematic break"
+                )
+            }
+            if line_tokens.starts_with(&[TokenKind::WhiteSpace]) {}
+            if line_tokens.starts_with(&[TokenKind::Pipe]) {
+                todo!("IMplement Checking for Table")
+            }
+            if line_tokens.starts_with(&[TokenKind::Hash]) {
+                BlockTypes::Heading(HeadingDepth::HeadingDepth1);
+            }
         }
     }
 }
