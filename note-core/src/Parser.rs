@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::HashSet;
 
 use crate::Lexer::{Token, TokenKind};
@@ -38,12 +39,14 @@ enum BlockTypes {
     Paragraph,
     ThematicBreak,
 }
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
 struct Block {
     kind: BlockTypes,
     line_start: usize,
     line_end: usize,
     leaf_blocks: Vec<LeafBlock>,
 }
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
 enum LeafTypes {
     Definition,
     Emphasis,
@@ -55,15 +58,17 @@ enum LeafTypes {
     Strong,
     Text,
 }
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
 struct LeafBlock {
     kind: LeafTypes,
     start: usize,
     end: usize,
 }
 
+#[derive(Debug, PartialEq, Eq, Clone)]
 struct BlockAst {
     node: Block,
-    children: Vec<BlockAst>,
+    children: Vec<RefCell<BlockAst>>,
 }
 
 struct Parser {
@@ -84,7 +89,7 @@ impl Parser {
             },
         }
     }
-    fn parser(&mut self, nodes: &[Token]) {
+    fn parse(&mut self, nodes: &[Token]) {
         let split_by_lines = nodes.split(|token| token.kind == TokenKind::NewLine);
 
         let mut opened_blocks = HashSet::new();
@@ -95,6 +100,7 @@ impl Parser {
                 .iter()
                 .map(|token| token.kind)
                 .collect::<Vec<TokenKind>>();
+
             for _ in 0..3 {
                 if line_tokens.first() == Some(&TokenKind::WhiteSpace) {
                     line_tokens.remove(0);
@@ -106,14 +112,25 @@ impl Parser {
                 TokenKind::Backtick,
             ]) {
                 if opened_blocks.contains(&BlockTypes::Code) {
+                    let last_node = self.ast.children.last().expect("Should be Code Block");
+                    last_node.borrow_mut().node.line_end = line_count;
                     opened_blocks.clear();
                 } else {
                     opened_blocks.insert(BlockTypes::Code);
+                    self.ast.children.push(RefCell::new(BlockAst {
+                        node: Block {
+                            kind: BlockTypes::Code,
+                            line_start: line_count,
+                            line_end: line_count,
+                            leaf_blocks: vec![],
+                        },
+                        children: vec![],
+                    }));
                 }
                 continue;
             }
             if opened_blocks.contains(&BlockTypes::Code) {
-                // In a code Block no new Block may Start
+                // Block no new Block may Start
                 continue;
             }
             if line_tokens.starts_with(&[TokenKind::GreaterThan]) {
@@ -131,7 +148,7 @@ impl Parser {
                 let mut start = vec![TokenKind::Hash; (i + 1)];
                 start.push(TokenKind::WhiteSpace);
                 if line_tokens.starts_with(&start) {
-                    self.ast.children.push(BlockAst {
+                    self.ast.children.push(RefCell::new(BlockAst {
                         node: Block {
                             kind: BlockTypes::Heading(
                                 HeadingDepth::from_usize(1)
@@ -142,7 +159,7 @@ impl Parser {
                             leaf_blocks: vec![],
                         },
                         children: vec![],
-                    });
+                    }));
                     opened_blocks.clear();
                     break;
                 }
@@ -154,5 +171,29 @@ impl Parser {
 
             last_line_empty = line_tokens.is_empty()
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parser_string(string: &str) -> BlockAst {
+        let lexer = crate::Lexer::Lexer::new_from_str(string.to_string());
+
+        let mut parser = Parser::new();
+
+        parser.parse(&lexer.lex_file());
+
+        parser.ast
+    }
+
+    #[test]
+    fn parse_code_block() {
+        let ast = parser_string("```\n \n \n \n \n ```");
+
+        println!("{:?}", ast);
+
+        assert_eq!(2, 1)
     }
 }

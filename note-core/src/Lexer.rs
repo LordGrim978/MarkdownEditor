@@ -75,7 +75,7 @@ impl Lexer {
             '*' => TokenKind::Asterisk,
             '_' => TokenKind::Underscore,
             '#' => TokenKind::Hash,
-            '\'' => TokenKind::Backtick,
+            '`' => TokenKind::Backtick,
             '~' => TokenKind::Tilde,
             '-' => TokenKind::Dash,
             '+' => TokenKind::Plus,
