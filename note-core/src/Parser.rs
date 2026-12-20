@@ -5,7 +5,7 @@ use std::{cell::RefCell, vec};
 use crate::Lexer::{Token, TokenKind};
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
-enum HeadingDepth {
+pub enum HeadingDepth {
     HeadingDepth1,
     HeadingDepth2,
     HeadingDepth3,
@@ -29,7 +29,7 @@ impl HeadingDepth {
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
-enum BlockTypes {
+pub enum BlockTypes {
     Root,
     Blockquote,
     Break,
@@ -44,14 +44,14 @@ enum BlockTypes {
     ThematicBreak,
 }
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
-struct Block {
+pub struct Block {
     kind: BlockTypes,
     line_start: usize,
     line_end: usize,
     leaf_blocks: Vec<LeafBlock>,
 }
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
-enum LeafTypes {
+pub enum LeafTypes {
     Definition,
     Emphasis,
     Image,
@@ -63,24 +63,24 @@ enum LeafTypes {
     Text,
 }
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
-struct LeafBlock {
+pub struct LeafBlock {
     kind: LeafTypes,
     start: usize,
     end: usize,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
-struct BlockAst {
-    node: Block,
-    children: Vec<RefCell<BlockAst>>,
+pub struct BlockAst {
+    pub node: Block,
+    pub children: Vec<RefCell<BlockAst>>,
 }
 
-struct Parser {
-    ast: BlockAst,
+pub struct Parser {
+    pub ast: BlockAst,
 }
 
 impl Parser {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self {
             ast: BlockAst {
                 node: Block {
@@ -93,7 +93,7 @@ impl Parser {
             },
         }
     }
-    fn parse_block(&mut self, nodes: &[Token], reference_string_chars: &[char]) {
+    pub fn parse_block(&mut self, nodes: &[Token], reference_string_chars: &[char]) {
         //let mut opened_blocks = HashSet::new();
         let mut last_line_empty = false;
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
@@ -131,19 +131,11 @@ impl Parser {
                     }
                 }
                 TokenKind::Text => {
-                    // Check for Ordered List
-                    let text =
-                        &reference_string_chars[valid_first_token.start..=valid_first_token.end];
-                    fn is_number_last_removed(str_slice: &[char]) -> bool {
-                        let mut str: String = str_slice.iter().collect();
-                        str.remove(str.len());
-                        let parsed: bool = str.parse::<i32>().is_ok();
-                        parsed
-                    }
-                    let last: Option<char> = text.last().cloned();
-                    if (Some('.') == last || Some(')') == last) && is_number_last_removed(text) {
-                        self.extend_or_close_block(line_count, BlockTypes::ListOrdered);
-                    }
+                    self.check_for_ordered_list(
+                        reference_string_chars,
+                        line_count,
+                        valid_first_token,
+                    );
                 }
                 TokenKind::Dash | TokenKind::Plus | TokenKind::Asterisk => {
                     if delta == 1 {
@@ -165,7 +157,9 @@ impl Parser {
                     //TODO: Tables
                 }
                 TokenKind::WhiteSpace => {}
-                TokenKind::NewLine => {}
+                TokenKind::NewLine => {
+                    panic!("Will never be Called")
+                }
                 TokenKind::LeftBracket
                 | TokenKind::Exclamation
                 | TokenKind::Backslash
@@ -173,6 +167,33 @@ impl Parser {
                 | TokenKind::LeftParen
                 | TokenKind::RightParen => {}
             };
+        }
+    }
+    fn last_block(&self) -> BlockTypes {
+        let last = self.ast.children.last();
+        if let Some(last_block) = last {
+            last_block.borrow().node.kind.clone()
+        } else {
+            BlockTypes::Break
+        }
+    }
+
+    fn check_for_ordered_list(
+        &mut self,
+        reference_string_chars: &[char],
+        line_count: usize,
+        valid_first_token: Token,
+    ) {
+        let text = &reference_string_chars[valid_first_token.start..=valid_first_token.end];
+        fn is_number_last_removed(str_slice: &[char]) -> bool {
+            let mut str: String = str_slice.iter().collect();
+            str.remove(str.len() - 1);
+            let parsed: bool = str.parse::<i32>().is_ok();
+            parsed
+        }
+        let last: Option<char> = text.last().cloned();
+        if (Some('.') == last || Some(')') == last) && is_number_last_removed(text) {
+            self.extend_or_close_block(line_count, BlockTypes::ListOrdered);
         }
     }
 
@@ -197,7 +218,7 @@ impl Parser {
             self.extend_or_close_block(
                 line_count,
                 BlockTypes::Heading(
-                    HeadingDepth::from_usize(delta).expect("Should e More than 6 Hash"),
+                    HeadingDepth::from_usize(delta).expect("Should not be More than 6 Hash"),
                 ),
             )
         }
@@ -231,7 +252,6 @@ mod tests {
 
         let mut parser = Parser::new();
         let lexer_ouput = lexer.lex_file();
-        println!("{:?}", lexer_ouput);
 
         parser.parse_block(&lexer_ouput, &string.chars().collect::<Vec<_>>()[..]);
 
@@ -241,6 +261,34 @@ mod tests {
     #[test]
     fn parse_code_block() {
         let ast = parser_string("```\n Nothing \n```");
+
+        println!("{:?}", ast);
+
+        assert_eq!(2, 1)
+    }
+    #[test]
+    fn parse_blockquote() {
+        let ast = parser_string("> This is some text \n This Continues \n\n Now no BlockQuote");
+
+        println!("{:?}", ast);
+
+        assert_eq!(2, 1)
+    }
+    #[test]
+    fn parse_headings() {
+        let ast = parser_string(
+            "# Heading 1 \n## Heading 2 \n### Heading 3 \n### Heading 4 \n##### Heading 5 \n###### Heading 6 \n",
+        );
+
+        println!("{:?}", ast);
+
+        assert_eq!(2, 1)
+    }
+    #[test]
+    fn parse_lists() {
+        let ast = parser_string(
+            "- List Item 1 \n- List Item 2 \n1. Oredered List 1 \n2. Oredered List 2",
+        );
 
         println!("{:?}", ast);
 
