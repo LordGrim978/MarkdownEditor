@@ -109,21 +109,11 @@ impl Parser {
 
             match valid_first_token.kind {
                 TokenKind::Hash => {
-                    if delta <= 6
-                        && token
-                            .get(1)
-                            .is_some_and(|second_token| second_token.kind == TokenKind::WhiteSpace)
-                    {
-                        self.extend_or_close_block(
-                            line_count,
-                            BlockTypes::Heading(
-                                HeadingDepth::from_usize(delta).expect("Should e More than 6 Hash"),
-                            ),
-                        )
-                    }
+                    self.determine_heading(line_count, token, delta);
                 }
                 TokenKind::Equal => {
-                    if token.iter().map(|tok| tok.kind).all(TokenKind::is_equal) && token.len() >= 2
+                    //Setext Heading by Underlining a line with
+                    if token.iter().map(|tok| tok.kind).all(TokenKind::is_equal) && token.len() >= 1
                     {
                         self.extend_or_close_block(line_count, BlockTypes::SetextHeading);
                     }
@@ -135,6 +125,7 @@ impl Parser {
                     self.extend_or_close_block(line_count, BlockTypes::IndentedCode)
                 }
                 TokenKind::Backtick | TokenKind::Tilde => {
+                    //TODO: check for Language after backtick
                     if delta >= 3 {
                         self.extend_or_close_block(line_count, BlockTypes::Code);
                     }
@@ -150,18 +141,29 @@ impl Parser {
                         parsed
                     }
                     let last: Option<char> = text.last().cloned();
-                    if Some('.') == last || Some(')') == last {
-                        if is_number_last_removed(text) {
-                            self.extend_or_close_block(line_count, BlockTypes::ListOrdered);
-                        }
+                    if (Some('.') == last || Some(')') == last) && is_number_last_removed(text) {
+                        self.extend_or_close_block(line_count, BlockTypes::ListOrdered);
                     }
                 }
-                TokenKind::Dash => {}
-                TokenKind::Asterisk => {}
-                TokenKind::Plus => {}
-                TokenKind::Underscore => {}
-                TokenKind::Pipe => {}
-
+                TokenKind::Dash | TokenKind::Plus | TokenKind::Asterisk => {
+                    if delta == 1 {
+                        let next = token.get(1);
+                        if let Some(next_token) = next
+                            && next_token.kind == TokenKind::WhiteSpace
+                            && (next_token.end - next_token.start) == 0
+                        {
+                            self.extend_or_close_block(line_count, BlockTypes::ListUnordered);
+                        }
+                    } else {
+                        self.thematic_break(line_count, token);
+                    }
+                }
+                TokenKind::Underscore => {
+                    self.thematic_break(line_count, token);
+                }
+                TokenKind::Pipe => {
+                    //TODO: Tables
+                }
                 TokenKind::WhiteSpace => {}
                 TokenKind::NewLine => {}
                 TokenKind::LeftBracket
@@ -174,6 +176,33 @@ impl Parser {
         }
     }
 
+    fn thematic_break(&mut self, line_count: usize, token: &[Token]) {
+        if (token.iter().all(|token| token.kind == TokenKind::Dash)
+            || token.iter().all(|token| token.kind == TokenKind::Asterisk)
+            || token
+                .iter()
+                .all(|token| token.kind == TokenKind::Underscore))
+            && token.len() >= 3
+        {
+            self.extend_or_close_block(line_count, BlockTypes::ThematicBreak);
+        }
+    }
+
+    fn determine_heading(&mut self, line_count: usize, token: &[Token], delta: usize) {
+        if delta <= 6
+            && token
+                .get(1)
+                .is_some_and(|second_token| second_token.kind == TokenKind::WhiteSpace)
+        {
+            self.extend_or_close_block(
+                line_count,
+                BlockTypes::Heading(
+                    HeadingDepth::from_usize(delta).expect("Should e More than 6 Hash"),
+                ),
+            )
+        }
+    }
+
     fn extend_or_close_block(&mut self, line_count: usize, block_type: BlockTypes) {
         if let Some(last) = self.ast.children.last()
             && last.borrow().node.kind == block_type
@@ -182,7 +211,7 @@ impl Parser {
         } else {
             self.ast.children.push(RefCell::new(BlockAst {
                 node: Block {
-                    kind: BlockTypes::Code,
+                    kind: block_type,
                     line_start: line_count,
                     line_end: line_count,
                     leaf_blocks: vec![],
