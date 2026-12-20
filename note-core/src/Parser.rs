@@ -110,9 +110,13 @@ impl Parser {
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
 
         for (line_count, token) in tokens_by_line.enumerate() {
+            if token.is_empty() {
+                self.extend_or_close_block(line_count, BlockTypes::Break);
+                continue;
+            }
             let first_token = token.first();
             if first_token.is_none() {
-                last_line_empty == true;
+                last_line_empty = true;
                 continue;
             }
             let valid_first_token: Token = *first_token.unwrap();
@@ -142,11 +146,13 @@ impl Parser {
                     }
                 }
                 TokenKind::Text => {
-                    self.check_for_ordered_list(
+                    if !self.check_for_ordered_list(
                         reference_string_chars,
                         line_count,
                         valid_first_token,
-                    );
+                    ) {
+                        self.extend_or_close_block(line_count, BlockTypes::Paragraph);
+                    }
                 }
                 TokenKind::Dash | TokenKind::Plus | TokenKind::Asterisk => {
                     if delta == 1 {
@@ -159,11 +165,11 @@ impl Parser {
                             self.extend_or_close_block(line_count, BlockTypes::ListUnordered);
                         }
                     } else {
-                        self.thematic_break(line_count, token);
+                        self.thematic_break(line_count, token, delta);
                     }
                 }
                 TokenKind::Underscore => {
-                    self.thematic_break(line_count, token);
+                    self.thematic_break(line_count, token, delta);
                 }
                 TokenKind::Pipe => {
                     //TODO: Tables
@@ -195,7 +201,7 @@ impl Parser {
         reference_string_chars: &[char],
         line_count: usize,
         valid_first_token: Token,
-    ) {
+    ) -> bool {
         let text = &reference_string_chars[valid_first_token.start..=valid_first_token.end];
         fn is_number_last_removed(str_slice: &[char]) -> bool {
             let mut str: String = str_slice.iter().collect();
@@ -206,16 +212,18 @@ impl Parser {
         let last: Option<char> = text.last().cloned();
         if (Some('.') == last || Some(')') == last) && is_number_last_removed(text) {
             self.extend_or_close_block(line_count, BlockTypes::ListOrdered);
+            true
+        } else {
+            false
         }
     }
 
-    fn thematic_break(&mut self, line_count: usize, token: &[Token]) {
-        if (token.iter().all(|token| token.kind == TokenKind::Dash)
-            || token.iter().all(|token| token.kind == TokenKind::Asterisk)
-            || token
-                .iter()
-                .all(|token| token.kind == TokenKind::Underscore))
-            && token.len() >= 3
+    fn thematic_break(&mut self, line_count: usize, token: &[Token], delta: usize) {
+        if token.len() == 1
+            && (token[0].kind == TokenKind::Dash
+                || token[0].kind == TokenKind::Asterisk
+                || token[0].kind == TokenKind::Underscore)
+            && delta >= 3
         {
             self.extend_or_close_block(line_count, BlockTypes::ThematicBreak);
         }
