@@ -50,6 +50,17 @@ pub struct Block {
     line_end: usize,
     leaf_blocks: Vec<LeafBlock>,
 }
+
+impl std::fmt::Display for Block {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Type: {:?}, starts at: {}, ends at: {}",
+            self.kind, self.line_start, self.line_end
+        )
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 pub enum LeafTypes {
     Definition,
@@ -94,7 +105,7 @@ impl Parser {
         }
     }
     pub fn parse_block(&mut self, nodes: &[Token], reference_string_chars: &[char]) {
-        //let mut opened_blocks = HashSet::new();
+        println!("{reference_string_chars:?}");
         let mut last_line_empty = false;
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
 
@@ -139,6 +150,7 @@ impl Parser {
                 }
                 TokenKind::Dash | TokenKind::Plus | TokenKind::Asterisk => {
                     if delta == 1 {
+                        //Onredered List Chekcing
                         let next = token.get(1);
                         if let Some(next_token) = next
                             && next_token.kind == TokenKind::WhiteSpace
