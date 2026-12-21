@@ -1,4 +1,5 @@
-This is some Cool Markdown
+This is some Cool Markdown.
+For Some reason this Text continues for more than 1 Line.
 
 # Heading 1
 
@@ -30,3 +31,20 @@ And Some Thematic Break
 ___
 OR This
 ***
+
+And Some Setext Heading
+==
+
+And another
+---
+
+```
+And a Code Block
+# Should not be a Heading
+- And not a List
+1. And not a Ordered List
+alskdj
+--
+```
+
+walkdjawlkdj

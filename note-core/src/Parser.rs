@@ -2,6 +2,8 @@ use core::str;
 use std::collections::HashSet;
 use std::{cell::RefCell, vec};
 
+use tracing::info;
+
 use crate::Lexer::{Token, TokenKind};
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
@@ -106,6 +108,7 @@ impl Parser {
     }
     pub fn parse_block(&mut self, nodes: &[Token], reference_string_chars: &[char]) {
         println!("{reference_string_chars:?}");
+        let mut in_code_block = false;
         let mut last_line_empty = false;
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
 
@@ -114,6 +117,7 @@ impl Parser {
                 self.extend_or_close_block(line_count, BlockTypes::Break);
                 continue;
             }
+
             let first_token = token.first();
             if first_token.is_none() {
                 last_line_empty = true;
@@ -122,6 +126,12 @@ impl Parser {
             let valid_first_token: Token = *first_token.unwrap();
             let delta = valid_first_token.end - valid_first_token.start + 1;
 
+            if in_code_block
+                && valid_first_token.kind != TokenKind::Backtick
+                && valid_first_token.kind != TokenKind::Tilde
+            {
+                continue;
+            }
             match valid_first_token.kind {
                 TokenKind::Hash => {
                     self.determine_heading(line_count, token, delta);
@@ -141,8 +151,10 @@ impl Parser {
                 }
                 TokenKind::Backtick | TokenKind::Tilde => {
                     //TODO: check for Language after backtick
+                    //TODO: Seperate Tilde and Backtick into Seperate things as one cant end the other
                     if delta >= 3 {
                         self.extend_or_close_block(line_count, BlockTypes::Code);
+                        in_code_block = !in_code_block;
                     }
                 }
                 TokenKind::Text => {
