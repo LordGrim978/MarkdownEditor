@@ -4,11 +4,13 @@ use iced::{
     Alignment, Element, Theme,
     widget::{button, column, text},
 };
+use note_core::BlockTypes;
 use tracing::info;
 
 #[derive(Debug)]
 struct AppState {
     ast: note_core::BlockAst,
+    reference_chars: Vec<String>,
 }
 
 impl Default for AppState {
@@ -16,11 +18,17 @@ impl Default for AppState {
         let chars = fs::read_to_string("markdown_test.md").unwrap();
         let lexer = note_core::OtherLexer::new("markdown_test.md").expect("Valid file");
         let lexed = lexer.lex_file();
-        info!("{:?}", lexed);
         let mut parser = note_core::OtherParser::new();
         parser.parse_block(&lexed, &chars.chars().collect::<Vec<char>>()[..]);
+        let lines: Vec<String> = chars
+            .lines()
+            .map(|str_slice| str_slice.to_string())
+            .collect();
         info!("{:?}", parser.ast);
-        Self { ast: parser.ast }
+        Self {
+            ast: parser.ast,
+            reference_chars: lines,
+        }
     }
 }
 
@@ -34,15 +42,32 @@ fn update(_state: &mut AppState, _message: Message) {
 }
 
 fn view(state: &AppState) -> Element<Message> {
-    convert_ast_to_visual(&state.ast, 0)
+    convert_ast_to_visual(&state.ast, 0, &state.reference_chars)
 }
 
-fn convert_ast_to_visual(ast: &note_core::BlockAst, depth: usize) -> Element<'static, Message> {
-    let node = format!("At Depth {depth}: {}", ast.node);
+fn convert_ast_to_visual(
+    ast: &note_core::BlockAst,
+    depth: usize,
+    lines: &Vec<String>,
+) -> Element<'static, Message> {
+    let start = ast.node.line_start;
+    let end = if ast.node.kind != BlockTypes::Root {
+        ast.node.line_end
+    } else {
+        0
+    };
+
+    let node = format!(
+        "At Depth {depth}: {}, with text: {:?}",
+        ast.node,
+        lines[start..end]
+            .iter()
+            .fold(String::new(), |acc, delta| format!("{acc}:{delta}"))
+    );
     let mut column = column![text(node).size(24)].align_x(Alignment::Center);
     let mut children = vec![];
     for child in &ast.children {
-        children.push(convert_ast_to_visual(&child.borrow(), depth + 1));
+        children.push(convert_ast_to_visual(&child.borrow(), depth + 1, lines));
     }
     for element in children {
         column = column.push(element);

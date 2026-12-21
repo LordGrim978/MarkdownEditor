@@ -1,8 +1,4 @@
-use core::str;
-use std::collections::HashSet;
 use std::{cell::RefCell, vec};
-
-use tracing::info;
 
 use crate::Lexer::{Token, TokenKind};
 
@@ -47,9 +43,9 @@ pub enum BlockTypes {
 }
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 pub struct Block {
-    kind: BlockTypes,
-    line_start: usize,
-    line_end: usize,
+    pub kind: BlockTypes,
+    pub line_start: usize,
+    pub line_end: usize,
     leaf_blocks: Vec<LeafBlock>,
 }
 
@@ -107,7 +103,6 @@ impl Parser {
         }
     }
     pub fn parse_block(&mut self, nodes: &[Token], reference_string_chars: &[char]) {
-        println!("{reference_string_chars:?}");
         let mut in_code_block = false;
         let mut last_line_empty = false;
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
@@ -138,12 +133,14 @@ impl Parser {
                 }
                 TokenKind::Equal => {
                     //Setext Heading by Underlining a line with
-                    if token.iter().map(|tok| tok.kind).all(TokenKind::is_equal) && token.len() >= 1
+                    if token.iter().map(|tok| tok.kind).all(TokenKind::is_equal)
+                        && !token.is_empty()
                     {
                         self.extend_or_close_block(line_count, BlockTypes::SetextHeading);
                     }
                 }
                 TokenKind::GreaterThan => {
+                    //TODO: Blockquote Continuations
                     self.extend_or_close_block(line_count, BlockTypes::Blockquote)
                 }
                 TokenKind::Indent => {
@@ -186,11 +183,11 @@ impl Parser {
                 TokenKind::Pipe => {
                     //TODO: Tables
                 }
-                TokenKind::WhiteSpace => {}
-                TokenKind::NewLine => {
-                    panic!("Will never be Called")
+                TokenKind::WhiteSpace => {
+                    //TODO: Indented Code
                 }
                 TokenKind::LeftBracket
+                | TokenKind::NewLine
                 | TokenKind::Exclamation
                 | TokenKind::Backslash
                 | TokenKind::RightBracket
