@@ -142,8 +142,7 @@ impl Parser {
             ast: Ast {
                 ast: Block::Container(ContainerBlock {
                     kind: ContainerBlocksTypes::Root,
-                    line_start: 0,
-                    line_end: usize::MAX,
+                    byte_span: ByteSpan::new(0, usize::MAX),
                     leaf_blocks: vec![],
                 }),
             },
@@ -157,7 +156,11 @@ impl Parser {
 
         for (line_count, token) in tokens_by_line.enumerate() {
             if token.is_empty() {
-                self.extend_or_close_block(line_count, BlockTypes::Break);
+                self.push_block(Block::new_leaf(
+                    LeafBlockTypes::Break,
+                    ByteSpan::new(0, 0),
+                    String::new(),
+                ));
                 continue;
             }
 
@@ -184,7 +187,11 @@ impl Parser {
                     if token.iter().map(|tok| tok.kind).all(TokenKind::is_equal)
                         && !token.is_empty()
                     {
-                        self.extend_or_close_block(line_count, BlockTypes::SetextHeading);
+                        self.push_block(Block::new_leaf(
+                            LeafBlockTypes::SetextHeading,
+                            ByteSpan::new(0, 0),
+                            String::new(),
+                        ));
                     }
                 }
                 TokenKind::GreaterThan => {
@@ -222,11 +229,11 @@ impl Parser {
                             self.extend_or_close_block(line_count, BlockTypes::ListUnordered);
                         }
                     } else {
-                        self.thematic_break(line_count, token, delta);
+                        self.thematic_break(token, delta);
                     }
                 }
                 TokenKind::Underscore => {
-                    self.thematic_break(line_count, token, delta);
+                    self.thematic_break(token, delta);
                 }
                 TokenKind::Pipe => {
                     //TODO: Tables
@@ -267,15 +274,52 @@ impl Parser {
         }
     }
 
-    fn thematic_break(&mut self, line_count: usize, token: &[Token], delta: usize) {
-        if token.len() == 1
-            && (token[0].kind == TokenKind::Dash
-                || token[0].kind == TokenKind::Asterisk
-                || token[0].kind == TokenKind::Underscore)
-            && delta >= 3
+    fn is_thematic_break(&mut self, token: &[Token]) -> bool {
+        let first = token.first();
+        //A thematic_break may start with up to 3 Spaces
+        if let Some(first_token) = first
+            && first_token.kind == TokenKind::WhiteSpace
+            && (first_token.end - first_token.start) > 3
         {
-            self.extend_or_close_block(line_count, LeafBlockTypes::ThematicBreak);
+            return false;
         }
+        let mut count = 0;
+        let mut first_valid_token = None;
+        for tokens in token {
+            if let Some(to_match) = first_valid_token {
+                if tokens.kind != to_match
+                    && tokens.kind != TokenKind::WhiteSpace
+                    && tokens.kind != TokenKind::Indent
+                {
+                    return false;
+                }
+                continue;
+            }
+
+            if tokens.kind == TokenKind::Dash
+                || tokens.kind == TokenKind::Underscore
+                || tokens.kind == TokenKind::Asterisk
+            {
+                first_valid_token = Some(tokens.kind)
+            }
+        }
+
+        true
+    }
+    fn is_indented_code_block(&mut self, token: &[Token]) -> bool {
+        let first = token.first();
+        //A thematic_break may start with up to 3 Spaces
+        if let Some(first_token) = first {
+            if first_token.kind == TokenKind::WhiteSpace
+                && (first_token.end - first_token.start + 1) >= 4
+            {
+                return true;
+            }
+            if first_token.kind == TokenKind::Indent {
+                return true;
+            }
+        }
+        false
     }
 
     fn determine_heading(&mut self, line_count: usize, token: &[Token], delta: usize) {
@@ -305,7 +349,7 @@ impl Parser {
 mod tests {
     use super::*;
 
-    fn parser_string(string: &str) -> BlockAst {
+    fn parser_string(string: &str) -> Ast {
         let lexer = crate::Lexer::Lexer::new_from_str(string.to_string());
 
         let mut parser = Parser::new();
