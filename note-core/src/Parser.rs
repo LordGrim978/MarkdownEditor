@@ -3,6 +3,7 @@ use std::{cell::RefCell, vec};
 use crate::Lexer::{Token, TokenKind};
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
+#[repr(u8)]
 pub enum HeadingDepth {
     HeadingDepth1,
     HeadingDepth2,
@@ -27,29 +28,48 @@ impl HeadingDepth {
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
-pub enum BlockTypes {
+pub enum ContainerBlocksTypes {
     Root,
     Blockquote,
+    ListOrdered,
+    ListUnordered,
+    ListItem,
+}
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+pub enum Block {
+    Leaf(LeafBlock),
+    Container(ContainerBlock),
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+pub struct ContainerBlock {
+    pub kind: ContainerBlocksTypes,
+    pub line_start: usize,
+    pub line_end: usize,
+    leaf_blocks: Vec<Block>,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+pub enum LeafBlockTypes {
     Break,
     Code,
     IndentedCode,
     Heading(HeadingDepth),
     SetextHeading,
-    ListOrdered,
-    ListUnordered,
-    ListItem,
     Paragraph,
     ThematicBreak,
 }
+
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
-pub struct Block {
-    pub kind: BlockTypes,
-    pub line_start: usize,
-    pub line_end: usize,
-    leaf_blocks: Vec<LeafBlock>,
+pub struct LeafBlock {
+    pub kind: LeafBlockTypes,
+    pub character_start: usize,
+    pub character_end: usize,
+    pub text: String,
+    inline_info: Vec<ContainerBlock>,
 }
 
-impl std::fmt::Display for Block {
+impl std::fmt::Display for ContainerBlock {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
@@ -71,34 +91,31 @@ pub enum LeafTypes {
     Strong,
     Text,
 }
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub struct Ast {
+    pub ast: Block,
+}
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
-pub struct LeafBlock {
+pub struct LeafNode {
     kind: LeafTypes,
     start: usize,
     end: usize,
 }
 
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub struct BlockAst {
-    pub node: Block,
-    pub children: Vec<RefCell<BlockAst>>,
-}
-
 pub struct Parser {
-    pub ast: BlockAst,
+    pub ast: Ast,
 }
 
 impl Parser {
     pub fn new() -> Self {
         Self {
-            ast: BlockAst {
-                node: Block {
-                    kind: BlockTypes::Root,
+            ast: Ast {
+                ast: Block::Container(ContainerBlock {
+                    kind: ContainerBlocksTypes::Root,
                     line_start: 0,
                     line_end: usize::MAX,
                     leaf_blocks: vec![],
-                },
-                children: vec![],
+                }),
             },
         }
     }

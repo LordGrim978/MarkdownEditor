@@ -25,6 +25,7 @@ impl Default for AppState {
             .map(|str_slice| str_slice.to_string())
             .collect();
         info!("{:?}", parser.ast);
+        info!("{:?}", lines);
         Self {
             ast: parser.ast,
             reference_chars: lines,
@@ -51,18 +52,21 @@ fn convert_ast_to_visual(
     lines: &Vec<String>,
 ) -> Element<'static, Message> {
     let start = ast.node.line_start;
-    let end = if ast.node.kind != BlockTypes::Root {
+    let mut end = if ast.node.kind != BlockTypes::Root {
         ast.node.line_end
     } else {
         0
     };
+    if end >= lines.len() - 1 {
+        end = lines.len() - 1;
+    }
 
     let node = format!(
-        "At Depth {depth}: {}, with text: {:?}",
-        ast.node,
-        lines[start..end]
+        "{depth}: {:?}, with text: {:?}",
+        ast.node.kind,
+        lines[start..=end]
             .iter()
-            .fold(String::new(), |acc, delta| format!("{acc}:{delta}"))
+            .fold(String::new(), |acc, delta| format!("{acc}\n{delta}"))
     );
     let mut column = column![text(node).size(24)].align_x(Alignment::Center);
     let mut children = vec![];
