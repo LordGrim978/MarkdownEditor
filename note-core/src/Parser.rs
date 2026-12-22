@@ -3,6 +3,18 @@ use std::{cell::RefCell, vec};
 use crate::Lexer::{Token, TokenKind};
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
+pub struct ByteSpan {
+    start: usize,
+    end: usize,
+}
+
+impl ByteSpan {
+    pub fn new(start: usize, end: usize) -> Self {
+        Self { start, end }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
 #[repr(u8)]
 pub enum HeadingDepth {
     HeadingDepth1,
@@ -41,11 +53,30 @@ pub enum Block {
     Container(ContainerBlock),
 }
 
+impl Block {
+    fn new_leaf(kind: LeafBlockTypes, byte_span: ByteSpan, text: String) -> Block {
+        Block::Leaf(LeafBlock {
+            kind,
+            byte_span,
+            text,
+            inline_info: vec![],
+        })
+    }
+
+    fn push_block(&mut self, block: Block) -> Result<(), ()> {
+        if let Block::Container(container) = self {
+            container.leaf_blocks.push(block);
+            Ok(())
+        } else {
+            Err(())
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 pub struct ContainerBlock {
     pub kind: ContainerBlocksTypes,
-    pub line_start: usize,
-    pub line_end: usize,
+    pub byte_span: ByteSpan,
     leaf_blocks: Vec<Block>,
 }
 
@@ -63,8 +94,7 @@ pub enum LeafBlockTypes {
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 pub struct LeafBlock {
     pub kind: LeafBlockTypes,
-    pub character_start: usize,
-    pub character_end: usize,
+    pub byte_span: ByteSpan,
     pub text: String,
     inline_info: Vec<ContainerBlock>,
 }
@@ -74,7 +104,7 @@ impl std::fmt::Display for ContainerBlock {
         write!(
             f,
             "Type: {:?}, starts at: {}, ends at: {}",
-            self.kind, self.line_start, self.line_end
+            self.kind, self.byte_span.start, self.byte_span.end
         )
     }
 }
@@ -122,6 +152,7 @@ impl Parser {
     pub fn parse_block(&mut self, nodes: &[Token], reference_string_chars: &[char]) {
         let mut in_code_block = false;
         let mut last_line_empty = false;
+        let mut open_block;
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
 
         for (line_count, token) in tokens_by_line.enumerate() {
@@ -213,14 +244,6 @@ impl Parser {
             };
         }
     }
-    fn last_block(&self) -> BlockTypes {
-        let last = self.ast.children.last();
-        if let Some(last_block) = last {
-            last_block.borrow().node.kind.clone()
-        } else {
-            BlockTypes::Break
-        }
-    }
 
     fn check_for_ordered_list(
         &mut self,
@@ -237,7 +260,7 @@ impl Parser {
         }
         let last: Option<char> = text.last().cloned();
         if (Some('.') == last || Some(')') == last) && is_number_last_removed(text) {
-            self.extend_or_close_block(line_count, BlockTypes::ListOrdered);
+            self.extend_or_close_block(line_count, ContainerBlocksTypes::ListOrdered);
             true
         } else {
             false
@@ -251,7 +274,7 @@ impl Parser {
                 || token[0].kind == TokenKind::Underscore)
             && delta >= 3
         {
-            self.extend_or_close_block(line_count, BlockTypes::ThematicBreak);
+            self.extend_or_close_block(line_count, LeafBlockTypes::ThematicBreak);
         }
     }
 
@@ -261,30 +284,19 @@ impl Parser {
                 .get(1)
                 .is_some_and(|second_token| second_token.kind == TokenKind::WhiteSpace)
         {
-            self.extend_or_close_block(
-                line_count,
-                BlockTypes::Heading(
-                    HeadingDepth::from_usize(delta).expect("Should not be More than 6 Hash"),
+            self.push_block(Block::new_leaf(
+                LeafBlockTypes::Heading(
+                    HeadingDepth::from_usize(delta).expect("Validated heading before this"),
                 ),
-            )
+                ByteSpan::new(0, 0),
+                String::new(),
+            ))
         }
     }
-
-    fn extend_or_close_block(&mut self, line_count: usize, block_type: BlockTypes) {
-        if let Some(last) = self.ast.children.last()
-            && last.borrow().node.kind == block_type
-        {
-            last.borrow_mut().node.line_end = line_count;
-        } else {
-            self.ast.children.push(RefCell::new(BlockAst {
-                node: Block {
-                    kind: block_type,
-                    line_start: line_count,
-                    line_end: line_count,
-                    leaf_blocks: vec![],
-                },
-                children: vec![],
-            }));
+    fn push_block(&mut self, block: Block) {
+        let push_succesfull = self.ast.ast.push_block(block);
+        if push_succesfull.is_err() {
+            panic!("Found Block which should not have Child but does")
         }
     }
 }
