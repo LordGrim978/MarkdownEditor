@@ -93,9 +93,21 @@ pub enum LeafBlockTypes {
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 pub enum InCodeBlock {
-    TildeBlock,
-    BackTickBlock,
+    TildeBlock(usize),
+    BackTickBlock(usize),
     None,
+}
+
+impl InCodeBlock {
+    fn len_code_block(&self) -> usize {
+        if let InCodeBlock::TildeBlock(len) = self {
+            *len
+        } else if let InCodeBlock::BackTickBlock(len) = self {
+            *len
+        } else {
+            3
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
@@ -208,7 +220,7 @@ impl Parser {
                 TokenKind::Backtick | TokenKind::Tilde => {
                     //TODO: check for Language after backtick
                     //TODO: Seperate Tilde and Backtick into Seperate things as one cant end the other
-                    if delta >= 3 {
+                    if delta >= in_code_block.len_code_block() {
                         self.push_block(Block::new_leaf(
                             LeafBlockTypes::Code,
                             ByteSpan::new(0, 0),
@@ -217,6 +229,7 @@ impl Parser {
                         determine_entrance_exit_of_code_block(
                             &mut in_code_block,
                             valid_first_token.kind,
+                            delta,
                         );
                     }
                 }
@@ -382,18 +395,22 @@ impl Parser {
 fn determine_entrance_exit_of_code_block(
     in_code_block: &mut InCodeBlock,
     valid_first_token: TokenKind,
+    delta: usize,
 ) {
     if *in_code_block == InCodeBlock::None {
         if valid_first_token == TokenKind::Tilde {
-            *in_code_block = InCodeBlock::TildeBlock
+            *in_code_block = InCodeBlock::TildeBlock(delta)
         } else {
-            *in_code_block = InCodeBlock::BackTickBlock
+            *in_code_block = InCodeBlock::BackTickBlock(delta)
         }
     } else {
-        if valid_first_token == TokenKind::Tilde && *in_code_block == InCodeBlock::TildeBlock {
+        if let InCodeBlock::TildeBlock(_) = in_code_block
+            && valid_first_token == TokenKind::Tilde
+        {
             *in_code_block = InCodeBlock::None
-        } else if valid_first_token == TokenKind::Backtick
-            && *in_code_block == InCodeBlock::BackTickBlock
+        }
+        if let InCodeBlock::BackTickBlock(_) = in_code_block
+            && valid_first_token == TokenKind::Backtick
         {
             *in_code_block = InCodeBlock::None
         }
