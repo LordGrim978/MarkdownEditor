@@ -92,6 +92,13 @@ pub enum LeafBlockTypes {
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
+pub enum InCodeBlock {
+    TildeBlock,
+    BackTickBlock,
+    None,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
 pub struct LeafBlock {
     pub kind: LeafBlockTypes,
     pub byte_span: ByteSpan,
@@ -149,7 +156,7 @@ impl Parser {
         }
     }
     pub fn parse_block(&mut self, nodes: &[Token], reference_string_chars: &[char]) {
-        let mut in_code_block = false;
+        let mut in_code_block = InCodeBlock::None;
         let mut last_line_empty = false;
         let mut open_blocks = HashSet::new();
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
@@ -172,7 +179,7 @@ impl Parser {
             let valid_first_token: Token = *first_token.unwrap();
             let delta = valid_first_token.end - valid_first_token.start + 1;
 
-            if in_code_block
+            if in_code_block != InCodeBlock::None
                 && valid_first_token.kind != TokenKind::Backtick
                 && valid_first_token.kind != TokenKind::Tilde
             {
@@ -180,7 +187,7 @@ impl Parser {
             }
             match valid_first_token.kind {
                 TokenKind::Hash => {
-                    self.determine_heading(line_count, token, delta);
+                    self.determine_heading(token, delta);
                 }
                 TokenKind::Equal => {
                     //Setext Heading by Underlining a line with
@@ -198,15 +205,19 @@ impl Parser {
                     //TODO: Blockquote Continuations
                     self.extend_or_close_block(line_count, BlockTypes::Blockquote)
                 }
-                TokenKind::Indent => {
-                    self.extend_or_close_block(line_count, BlockTypes::IndentedCode)
-                }
                 TokenKind::Backtick | TokenKind::Tilde => {
                     //TODO: check for Language after backtick
                     //TODO: Seperate Tilde and Backtick into Seperate things as one cant end the other
                     if delta >= 3 {
-                        self.extend_or_close_block(line_count, BlockTypes::Code);
-                        in_code_block = !in_code_block;
+                        self.push_block(Block::new_leaf(
+                            LeafBlockTypes::Code,
+                            ByteSpan::new(0, 0),
+                            String::new(),
+                        ));
+                        determine_entrance_exit_of_code_block(
+                            &mut in_code_block,
+                            valid_first_token.kind,
+                        );
                     }
                 }
                 TokenKind::Text => {
@@ -238,8 +249,16 @@ impl Parser {
                 TokenKind::Pipe => {
                     //TODO: Tables
                 }
-                TokenKind::WhiteSpace => {
-                    //TODO: Indented Code
+                TokenKind::WhiteSpace | TokenKind::Indent => {
+                    if (delta >= 4 && valid_first_token.kind == TokenKind::WhiteSpace)
+                        || valid_first_token.kind == TokenKind::Indent
+                    {
+                        self.push_block(Block::new_leaf(
+                            LeafBlockTypes::IndentedCode,
+                            ByteSpan::new(0, 0),
+                            String::new(),
+                        ))
+                    }
                 }
                 TokenKind::LeftBracket
                 | TokenKind::NewLine
@@ -250,22 +269,6 @@ impl Parser {
                 | TokenKind::RightParen => {}
             };
         }
-    }
-
-    fn push_thematic_break_if_valid(
-        &mut self,
-        open_blocks: &mut HashSet<ContainerBlocksTypes>,
-        token: &[Token],
-    ) {
-        let valid_thematic_break = self.is_thematic_break(token);
-        if valid_thematic_break {
-            open_blocks.clear();
-        }
-        self.push_block(Block::new_leaf(
-            LeafBlockTypes::ThematicBreak,
-            ByteSpan::new(0, 0),
-            String::new(),
-        ));
     }
 
     fn check_for_ordered_list(
@@ -288,6 +291,21 @@ impl Parser {
         } else {
             false
         }
+    }
+    fn push_thematic_break_if_valid(
+        &mut self,
+        open_blocks: &mut HashSet<ContainerBlocksTypes>,
+        token: &[Token],
+    ) {
+        let valid_thematic_break = self.is_thematic_break(token);
+        if valid_thematic_break {
+            open_blocks.clear();
+        }
+        self.push_block(Block::new_leaf(
+            LeafBlockTypes::ThematicBreak,
+            ByteSpan::new(0, 0),
+            String::new(),
+        ));
     }
 
     fn is_thematic_break(&mut self, token: &[Token]) -> bool {
@@ -337,11 +355,12 @@ impl Parser {
         false
     }
 
-    fn determine_heading(&mut self, line_count: usize, token: &[Token], delta: usize) {
+    fn determine_heading(&mut self, token: &[Token], delta: usize) {
+        // ATX Heading are 1 to 6 # followed by Spaces, Indents or NewLine
         if delta <= 6
-            && token
-                .get(1)
-                .is_some_and(|second_token| second_token.kind == TokenKind::WhiteSpace)
+            && (token.get(1).is_some_and(|second_token| {
+                second_token.kind == TokenKind::WhiteSpace || second_token.kind == TokenKind::Indent
+            }) || token.get(1).is_none())
         {
             self.push_block(Block::new_leaf(
                 LeafBlockTypes::Heading(
@@ -356,6 +375,27 @@ impl Parser {
         let push_succesfull = self.ast.ast.push_block(block);
         if push_succesfull.is_err() {
             panic!("Found Block which should not have Child but does")
+        }
+    }
+}
+
+fn determine_entrance_exit_of_code_block(
+    in_code_block: &mut InCodeBlock,
+    valid_first_token: TokenKind,
+) {
+    if *in_code_block == InCodeBlock::None {
+        if valid_first_token == TokenKind::Tilde {
+            *in_code_block = InCodeBlock::TildeBlock
+        } else {
+            *in_code_block = InCodeBlock::BackTickBlock
+        }
+    } else {
+        if valid_first_token == TokenKind::Tilde && *in_code_block == InCodeBlock::TildeBlock {
+            *in_code_block = InCodeBlock::None
+        } else if valid_first_token == TokenKind::Backtick
+            && *in_code_block == InCodeBlock::BackTickBlock
+        {
+            *in_code_block = InCodeBlock::None
         }
     }
 }
