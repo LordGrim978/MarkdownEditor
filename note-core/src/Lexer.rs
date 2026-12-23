@@ -5,7 +5,7 @@ use std::{
 use thiserror::Error;
 use tracing::{Level, event};
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
 pub enum TokenKind {
     Text,
     WhiteSpace,

@@ -1,4 +1,4 @@
-use std::{cell::RefCell, vec};
+use std::{cell::RefCell, collections::HashSet, vec};
 
 use crate::Lexer::{Token, TokenKind};
 
@@ -151,7 +151,7 @@ impl Parser {
     pub fn parse_block(&mut self, nodes: &[Token], reference_string_chars: &[char]) {
         let mut in_code_block = false;
         let mut last_line_empty = false;
-        let mut open_block;
+        let mut open_blocks = HashSet::new();
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
 
         for (line_count, token) in tokens_by_line.enumerate() {
@@ -229,11 +229,11 @@ impl Parser {
                             self.extend_or_close_block(line_count, BlockTypes::ListUnordered);
                         }
                     } else {
-                        self.thematic_break(token, delta);
+                        self.push_thematic_break_if_valid(&mut open_blocks, token);
                     }
                 }
                 TokenKind::Underscore => {
-                    self.thematic_break(token, delta);
+                    self.push_thematic_break_if_valid(&mut open_blocks, token);
                 }
                 TokenKind::Pipe => {
                     //TODO: Tables
@@ -250,6 +250,22 @@ impl Parser {
                 | TokenKind::RightParen => {}
             };
         }
+    }
+
+    fn push_thematic_break_if_valid(
+        &mut self,
+        open_blocks: &mut HashSet<ContainerBlocksTypes>,
+        token: &[Token],
+    ) {
+        let valid_thematic_break = self.is_thematic_break(token);
+        if valid_thematic_break {
+            open_blocks.clear();
+        }
+        self.push_block(Block::new_leaf(
+            LeafBlockTypes::ThematicBreak,
+            ByteSpan::new(0, 0),
+            String::new(),
+        ));
     }
 
     fn check_for_ordered_list(
@@ -284,24 +300,23 @@ impl Parser {
             return false;
         }
         let mut count = 0;
-        let mut first_valid_token = None;
+        let mut seen_tokens = HashSet::new();
         for tokens in token {
-            if let Some(to_match) = first_valid_token {
-                if tokens.kind != to_match
-                    && tokens.kind != TokenKind::WhiteSpace
-                    && tokens.kind != TokenKind::Indent
-                {
-                    return false;
-                }
+            if tokens.kind == TokenKind::WhiteSpace || tokens.kind == TokenKind::Indent {
                 continue;
             }
-
-            if tokens.kind == TokenKind::Dash
+            if tokens.kind == TokenKind::Asterisk
+                || tokens.kind == TokenKind::Dash
                 || tokens.kind == TokenKind::Underscore
-                || tokens.kind == TokenKind::Asterisk
             {
-                first_valid_token = Some(tokens.kind)
+                seen_tokens.insert(tokens.kind);
+                count += tokens.end - tokens.start + 1;
+            } else {
+                return false;
             }
+        }
+        if seen_tokens.len() != 1 || count < 3 {
+            return false;
         }
 
         true
