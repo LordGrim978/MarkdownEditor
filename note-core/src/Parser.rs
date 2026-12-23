@@ -140,10 +140,6 @@ pub enum LeafTypes {
     Strong,
     Text,
 }
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub struct Ast {
-    pub ast: Block,
-}
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 pub struct LeafNode {
     kind: LeafTypes,
@@ -152,22 +148,27 @@ pub struct LeafNode {
 }
 
 pub struct Parser {
-    pub ast: Ast,
+    pub ast: Block,
 }
 
 impl Parser {
     pub fn new() -> Self {
         Self {
-            ast: Ast {
-                ast: Block::Container(ContainerBlock {
+            ast: {
+                Block::Container(ContainerBlock {
                     kind: ContainerBlocksTypes::Root,
                     byte_span: ByteSpan::new(0, usize::MAX),
                     leaf_blocks: vec![],
-                }),
+                })
             },
         }
     }
-    pub fn parse_block(&mut self, nodes: &[Token], reference_string_chars: &[char]) {
+    pub fn parse_block(
+        &self,
+        current_open_block: RefCell<Block>,
+        nodes: &[Token],
+        reference_string_chars: &[char],
+    ) {
         let mut in_code_block = InCodeBlock::None;
         let mut last_line_empty = false;
         let mut open_blocks = HashSet::new();
@@ -215,7 +216,7 @@ impl Parser {
                 }
                 TokenKind::GreaterThan => {
                     //TODO: Blockquote Continuations
-                    self.extend_or_close_block(line_count, BlockTypes::Blockquote)
+                    self.push_block(line_count, BlockTypes::Blockquote)
                 }
                 TokenKind::Backtick | TokenKind::Tilde => {
                     //TODO: check for Language after backtick
@@ -384,8 +385,9 @@ impl Parser {
             ))
         }
     }
-    fn push_block(&mut self, block: Block) {
+    fn push_contianer_block(&mut self, block: Block) {
         let push_succesfull = self.ast.ast.push_block(block);
+        self.parse_block(nodes, reference_string_chars);
         if push_succesfull.is_err() {
             panic!("Found Block which should not have Child but does")
         }
