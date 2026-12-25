@@ -46,6 +46,11 @@ mod tests {
     }
 
     #[test]
+    fn fenced_code_blocks() {
+        let examples = ["```\n<\n >\n```"];
+    }
+
+    #[test]
     fn parse_code_block() {
         let ast = parser_string("```\n Nothing \n```");
 
