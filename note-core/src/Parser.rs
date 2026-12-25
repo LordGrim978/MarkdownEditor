@@ -163,7 +163,7 @@ impl Parser {
             },
         }
     }
-    pub fn parse(&self, nodes: &[Token], reference_string_chars: &[char]) {
+    pub fn parse(&mut self, nodes: &[Token], reference_string_chars: &[char]) {
         self.parse_block(
             RefCell::new(self.ast.clone()),
             nodes,
@@ -185,12 +185,13 @@ impl Parser {
 
         for (line_count, token) in tokens_by_line.enumerate() {
             if token.is_empty() {
-                self.push_multiline_block(&parent_block, &currently_open_block);
+                self.push_multiline_block(parent_block, &currently_open_block);
                 parent_block.borrow_mut().push_block(Block::new_leaf(
                     LeafBlockTypes::Break,
                     ByteSpan::new(0, 0),
                     String::new(),
                 ));
+
                 continue;
             }
             // ThematicBreaks ATX Headings, SetextHeadings can have spaces before them
@@ -265,14 +266,25 @@ impl Parser {
                             && next_token.kind == TokenKind::WhiteSpace
                             && (next_token.end - next_token.start) == 0
                         {
-                            self.parse_block(line_count, BlockTypes::ListUnordered);
+                            self.push_contianer_block(
+                                parent_block,
+                                Block::Container(ContainerBlock {
+                                    kind: ContainerBlocksTypes::ListUnordered,
+                                    byte_span: ByteSpan { start: 0, end: 0 },
+                                    leaf_blocks: vec![],
+                                }),
+                            );
                         }
                     } else {
-                        self.push_thematic_break_if_valid(&mut open_blocks, token);
+                        self.push_thematic_break_if_valid(
+                            parent_block,
+                            &currently_open_block,
+                            token,
+                        );
                     }
                 }
                 TokenKind::Underscore => {
-                    self.push_thematic_break_if_valid(&mut open_blocks, token);
+                    self.push_thematic_break_if_valid(parent_block, &currently_open_block, token);
                 }
                 TokenKind::Pipe => {
                     //TODO: Tables
@@ -301,23 +313,23 @@ impl Parser {
 
     fn push_multiline_block(
         &self,
-        parent_block: &RefCell<Block>,
+        parent_block: RefCell<Block>,
         currently_open_block: &Option<Block>,
     ) {
-        if let Some(open_block) = *currently_open_block {
+        if let Some(open_block) = currently_open_block {
             match open_block {
                 Block::Container(container) => {
-                    self.push_contianer_block(parent_block, open_block);
+                    self.push_contianer_block(parent_block, Block::Container(*container));
                 }
                 Block::Leaf(leaf) => {
-                    self.push_leaf_block(parent_block, open_block);
+                    self.push_leaf_block(parent_block, Block::Leaf(*leaf));
                 }
             }
         }
     }
 
     fn check_for_ordered_list(
-        &mut self,
+        &self,
         reference_string_chars: &[char],
         line_count: usize,
         valid_first_token: Token,
@@ -331,26 +343,34 @@ impl Parser {
         }
         let last: Option<char> = text.last().cloned();
         if (Some('.') == last || Some(')') == last) && is_number_last_removed(text) {
-            self.extend_or_close_block(line_count, ContainerBlocksTypes::ListOrdered);
+            todo!("self.extend_or_close_block(line_count, ContainerBlocksTypes::ListOrdered);");
             true
         } else {
             false
         }
     }
-    fn push_thematic_break_if_valid(&mut self, open_block: &Option<Block>, token: &[Token]) {
+    fn push_thematic_break_if_valid(
+        &self,
+        parent_block: RefCell<Block>,
+        open_block: &Option<Block>,
+        token: &[Token],
+    ) {
         let valid_thematic_break = self.is_thematic_break(token);
         if valid_thematic_break {
-            self.push_contianer_block(block);
-            open_blocks.clear();
+            // self.push_contianer_block(block);
+            // open_blocks.clear();
         }
-        self.push_block(Block::new_leaf(
-            LeafBlockTypes::ThematicBreak,
-            ByteSpan::new(0, 0),
-            String::new(),
-        ));
+        self.push_leaf_block(
+            parent_block,
+            Block::new_leaf(
+                LeafBlockTypes::ThematicBreak,
+                ByteSpan::new(0, 0),
+                String::new(),
+            ),
+        );
     }
 
-    fn is_thematic_break(&mut self, token: &[Token]) -> bool {
+    fn is_thematic_break(&self, token: &[Token]) -> bool {
         let first = token.first();
         //A thematic_break may start with up to 3 Spaces
         if let Some(first_token) = first
@@ -397,7 +417,7 @@ impl Parser {
         false
     }
 
-    fn determine_heading(&mut self, parent_block: RefCell<Block>, token: &[Token], delta: usize) {
+    fn determine_heading(&self, parent_block: RefCell<Block>, token: &[Token], delta: usize) {
         // ATX Heading are 1 to 6 # followed by Spaces, Indents or NewLine
         if delta <= 6
             && (token.get(1).is_some_and(|second_token| {
@@ -416,14 +436,14 @@ impl Parser {
             )
         }
     }
-    fn push_leaf_block(&mut self, parrent_block: RefCell<Block>, block: Block) {
+    fn push_leaf_block(&self, parrent_block: RefCell<Block>, block: Block) {
         let to_edit_block: &mut Block = &mut parrent_block.borrow_mut();
         let push_succesfull = to_edit_block.push_block(block);
         if push_succesfull.is_err() {
             panic!("Found Block which should not have Child but does")
         }
     }
-    fn push_contianer_block(&mut self, current_open_block: RefCell<Block>, block: Block) {
+    fn push_contianer_block(&self, current_open_block: RefCell<Block>, block: Block) {
         let push_succesfull = current_open_block.borrow_mut().push_block(block);
         todo!();
         //
