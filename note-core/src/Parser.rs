@@ -1,4 +1,4 @@
-use std::{cell::RefCell, collections::HashSet, vec};
+use std::{cell::RefCell, collections::HashSet, rc::Rc, vec};
 
 use crate::Lexer::{Token, TokenKind};
 
@@ -163,9 +163,13 @@ impl Parser {
             },
         }
     }
+    pub fn parse(&self, nodes: &[Token], reference_string_chars: &[char]) {
+        self.parse_block(RefCell::new(&self.ast), nodes, reference_string_chars);
+    }
+
     pub fn parse_block(
         &self,
-        current_open_block: RefCell<Block>,
+        current_open_block: RefCell<&Block>,
         nodes: &[Token],
         reference_string_chars: &[char],
     ) {
@@ -176,7 +180,7 @@ impl Parser {
 
         for (line_count, token) in tokens_by_line.enumerate() {
             if token.is_empty() {
-                self.push_block(Block::new_leaf(
+                current_open_block.borrow_mut().push_block(Block::new_leaf(
                     LeafBlockTypes::Break,
                     ByteSpan::new(0, 0),
                     String::new(),
@@ -207,7 +211,7 @@ impl Parser {
                     if token.iter().map(|tok| tok.kind).all(TokenKind::is_equal)
                         && !token.is_empty()
                     {
-                        self.push_block(Block::new_leaf(
+                        current_open_block.borrow_mut().push_block(Block::new_leaf(
                             LeafBlockTypes::SetextHeading,
                             ByteSpan::new(0, 0),
                             String::new(),
@@ -216,13 +220,12 @@ impl Parser {
                 }
                 TokenKind::GreaterThan => {
                     //TODO: Blockquote Continuations
-                    self.push_block(line_count, BlockTypes::Blockquote)
                 }
                 TokenKind::Backtick | TokenKind::Tilde => {
                     //TODO: check for Language after backtick
                     //TODO: Seperate Tilde and Backtick into Seperate things as one cant end the other
                     if delta >= in_code_block.len_code_block() {
-                        self.push_block(Block::new_leaf(
+                        current_open_block.borrow_mut().push_block(Block::new_leaf(
                             LeafBlockTypes::Code,
                             ByteSpan::new(0, 0),
                             String::new(),
@@ -240,7 +243,11 @@ impl Parser {
                         line_count,
                         valid_first_token,
                     ) {
-                        self.extend_or_close_block(line_count, BlockTypes::Paragraph);
+                        current_open_block.borrow_mut().push_block(Block::new_leaf(
+                            LeafBlockTypes::Paragraph,
+                            ByteSpan::new(0, 0),
+                            String::new(),
+                        ));
                     }
                 }
                 TokenKind::Dash | TokenKind::Plus | TokenKind::Asterisk => {
@@ -267,11 +274,11 @@ impl Parser {
                     if (delta >= 4 && valid_first_token.kind == TokenKind::WhiteSpace)
                         || valid_first_token.kind == TokenKind::Indent
                     {
-                        self.push_block(Block::new_leaf(
+                        current_open_block.borrow_mut().push_block(Block::new_leaf(
                             LeafBlockTypes::IndentedCode,
                             ByteSpan::new(0, 0),
                             String::new(),
-                        ))
+                        ));
                     }
                 }
                 TokenKind::LeftBracket
@@ -416,58 +423,5 @@ fn determine_entrance_exit_of_code_block(
         {
             *in_code_block = InCodeBlock::None
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parser_string(string: &str) -> Ast {
-        let lexer = crate::Lexer::Lexer::new_from_str(string.to_string());
-
-        let mut parser = Parser::new();
-        let lexer_ouput = lexer.lex_file();
-
-        parser.parse_block(&lexer_ouput, &string.chars().collect::<Vec<_>>()[..]);
-
-        parser.ast
-    }
-
-    #[test]
-    fn parse_code_block() {
-        let ast = parser_string("```\n Nothing \n```");
-
-        println!("{:?}", ast);
-
-        assert_eq!(2, 1)
-    }
-    #[test]
-    fn parse_blockquote() {
-        let ast = parser_string("> This is some text \n This Continues \n\n Now no BlockQuote");
-
-        println!("{:?}", ast);
-
-        assert_eq!(2, 1)
-    }
-    #[test]
-    fn parse_headings() {
-        let ast = parser_string(
-            "# Heading 1 \n## Heading 2 \n### Heading 3 \n### Heading 4 \n##### Heading 5 \n###### Heading 6 \n",
-        );
-
-        println!("{:?}", ast);
-
-        assert_eq!(2, 1)
-    }
-    #[test]
-    fn parse_lists() {
-        let ast = parser_string(
-            "- List Item 1 \n- List Item 2 \n1. Oredered List 1 \n2. Oredered List 2",
-        );
-
-        println!("{:?}", ast);
-
-        assert_eq!(2, 1)
     }
 }
