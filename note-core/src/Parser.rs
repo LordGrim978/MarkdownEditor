@@ -172,19 +172,14 @@ impl Parser {
         }
     }
     pub fn parse(&mut self, nodes: &[Token], reference_string_chars: &[char]) {
-        self.parse_block(
-            RefCell::new(self.ast.clone()),
-            nodes,
-            reference_string_chars,
-        );
+        let foudn_blocks = self.parse_block(nodes, reference_string_chars);
+
+        for block in foudn_blocks {
+            self.ast.push_block(block);
+        }
     }
 
-    pub fn parse_block(
-        &self,
-        parent_block: RefCell<Block>,
-        nodes: &[Token],
-        reference_string_chars: &[char],
-    ) {
+    pub fn parse_block(&self, nodes: &[Token], reference_string_chars: &[char]) -> Vec<Block> {
         let mut in_code_block = InCodeBlock::None;
         let mut last_line_empty = false;
 
@@ -192,7 +187,7 @@ impl Parser {
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
         let mut to_push_blocks: Vec<Block> = vec![];
 
-        for (line_count, token) in tokens_by_line.enumerate() {
+        for token in tokens_by_line {
             if token.is_empty() {
                 if let Some(now_closed_blcok) = currently_open_block {
                     to_push_blocks.push(now_closed_blcok);
@@ -300,7 +295,7 @@ impl Parser {
                     if (delta >= 4 && valid_first_token.kind == TokenKind::WhiteSpace)
                         || valid_first_token.kind == TokenKind::Indent
                     {
-                        parent_block.borrow_mut().push_block(Block::new_leaf(
+                        to_push_blocks.push(Block::new_leaf(
                             LeafBlockTypes::IndentedCode,
                             ByteSpan::new(0, 0),
                             String::new(),
@@ -316,10 +311,7 @@ impl Parser {
                 | TokenKind::RightParen => {}
             };
         }
-
-        for opened_blocks in to_push_blocks {
-            parent_block.borrow_mut().push_block(opened_blocks);
-        }
+        to_push_blocks
     }
 
     fn check_for_ordered_list(
