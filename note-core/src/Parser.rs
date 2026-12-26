@@ -65,11 +65,19 @@ impl Block {
 
     fn push_block(&mut self, block: Block) -> Result<(), ()> {
         if let Block::Container(container) = self {
-            container.leaf_blocks.push(block);
+            container.children.push(block);
             Ok(())
         } else {
             Err(())
         }
+    }
+
+    fn new_empty_container(kind: ContainerBlocksTypes, byte_span: ByteSpan) -> Block {
+        Block::Container(ContainerBlock {
+            kind,
+            byte_span,
+            children: vec![],
+        })
     }
 }
 
@@ -77,7 +85,7 @@ impl Block {
 pub struct ContainerBlock {
     pub kind: ContainerBlocksTypes,
     pub byte_span: ByteSpan,
-    leaf_blocks: Vec<Block>,
+    pub children: Vec<Block>,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
@@ -158,7 +166,7 @@ impl Parser {
                 Block::Container(ContainerBlock {
                     kind: ContainerBlocksTypes::Root,
                     byte_span: ByteSpan::new(0, usize::MAX),
-                    leaf_blocks: vec![],
+                    children: vec![],
                 })
             },
         }
@@ -182,11 +190,15 @@ impl Parser {
 
         let mut currently_open_block: Option<Block> = None;
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
+        let mut to_push_blocks: Vec<Block> = vec![];
 
         for (line_count, token) in tokens_by_line.enumerate() {
             if token.is_empty() {
-                self.push_multiline_block(parent_block, &currently_open_block);
-                parent_block.borrow_mut().push_block(Block::new_leaf(
+                if let Some(now_closed_blcok) = currently_open_block {
+                    to_push_blocks.push(now_closed_blcok);
+                }
+                currently_open_block = None;
+                to_push_blocks.push(Block::new_leaf(
                     LeafBlockTypes::Break,
                     ByteSpan::new(0, 0),
                     String::new(),
@@ -212,14 +224,16 @@ impl Parser {
             }
             match valid_first_token.kind {
                 TokenKind::Hash => {
-                    self.determine_heading(parent_block, token, delta);
+                    if let Some(block) = self.determine_heading(token, delta) {
+                        to_push_blocks.push(block);
+                    }
                 }
                 TokenKind::Equal => {
                     //Setext Heading by Underlining a line with
                     if token.iter().map(|tok| tok.kind).all(TokenKind::is_equal)
                         && !token.is_empty()
                     {
-                        parent_block.borrow_mut().push_block(Block::new_leaf(
+                        to_push_blocks.push(Block::new_leaf(
                             LeafBlockTypes::SetextHeading,
                             ByteSpan::new(0, 0),
                             String::new(),
@@ -233,7 +247,7 @@ impl Parser {
                     //TODO: check for Language after backtick
                     //TODO: Seperate Tilde and Backtick into Seperate things as one cant end the other
                     if delta >= in_code_block.len_code_block() {
-                        parent_block.borrow_mut().push_block(Block::new_leaf(
+                        to_push_blocks.push(Block::new_leaf(
                             LeafBlockTypes::Code,
                             ByteSpan::new(0, 0),
                             String::new(),
@@ -246,12 +260,8 @@ impl Parser {
                     }
                 }
                 TokenKind::Text => {
-                    if !self.check_for_ordered_list(
-                        reference_string_chars,
-                        line_count,
-                        valid_first_token,
-                    ) {
-                        parent_block.borrow_mut().push_block(Block::new_leaf(
+                    if !self.check_for_ordered_list(reference_string_chars, valid_first_token) {
+                        to_push_blocks.push(Block::new_leaf(
                             LeafBlockTypes::Paragraph,
                             ByteSpan::new(0, 0),
                             String::new(),
@@ -266,25 +276,22 @@ impl Parser {
                             && next_token.kind == TokenKind::WhiteSpace
                             && (next_token.end - next_token.start) == 0
                         {
-                            self.push_contianer_block(
-                                parent_block,
-                                Block::Container(ContainerBlock {
-                                    kind: ContainerBlocksTypes::ListUnordered,
-                                    byte_span: ByteSpan { start: 0, end: 0 },
-                                    leaf_blocks: vec![],
-                                }),
-                            );
+                            to_push_blocks.push(Block::Container(ContainerBlock {
+                                kind: ContainerBlocksTypes::ListUnordered,
+                                byte_span: ByteSpan { start: 0, end: 0 },
+                                children: vec![],
+                            }));
                         }
                     } else {
-                        self.push_thematic_break_if_valid(
-                            parent_block,
-                            &currently_open_block,
-                            token,
-                        );
+                        if let Some(block) = self.is_valid_thematic_break_block(token) {
+                            to_push_blocks.push(block);
+                        }
                     }
                 }
                 TokenKind::Underscore => {
-                    self.push_thematic_break_if_valid(parent_block, &currently_open_block, token);
+                    if let Some(block) = self.is_valid_thematic_break_block(token) {
+                        to_push_blocks.push(block);
+                    }
                 }
                 TokenKind::Pipe => {
                     //TODO: Tables
@@ -309,29 +316,15 @@ impl Parser {
                 | TokenKind::RightParen => {}
             };
         }
-    }
 
-    fn push_multiline_block(
-        &self,
-        parent_block: RefCell<Block>,
-        currently_open_block: &Option<Block>,
-    ) {
-        if let Some(open_block) = currently_open_block {
-            match open_block {
-                Block::Container(container) => {
-                    self.push_contianer_block(parent_block, Block::Container(*container));
-                }
-                Block::Leaf(leaf) => {
-                    self.push_leaf_block(parent_block, Block::Leaf(*leaf));
-                }
-            }
+        for opened_blocks in to_push_blocks {
+            parent_block.borrow_mut().push_block(opened_blocks);
         }
     }
 
     fn check_for_ordered_list(
         &self,
         reference_string_chars: &[char],
-        line_count: usize,
         valid_first_token: Token,
     ) -> bool {
         let text = &reference_string_chars[valid_first_token.start..=valid_first_token.end];
@@ -349,25 +342,17 @@ impl Parser {
             false
         }
     }
-    fn push_thematic_break_if_valid(
-        &self,
-        parent_block: RefCell<Block>,
-        open_block: &Option<Block>,
-        token: &[Token],
-    ) {
+    fn is_valid_thematic_break_block(&self, token: &[Token]) -> Option<Block> {
         let valid_thematic_break = self.is_thematic_break(token);
         if valid_thematic_break {
-            // self.push_contianer_block(block);
-            // open_blocks.clear();
-        }
-        self.push_leaf_block(
-            parent_block,
-            Block::new_leaf(
+            return Some(Block::new_leaf(
                 LeafBlockTypes::ThematicBreak,
                 ByteSpan::new(0, 0),
                 String::new(),
-            ),
-        );
+            ));
+        } else {
+            None
+        }
     }
 
     fn is_thematic_break(&self, token: &[Token]) -> bool {
@@ -417,23 +402,22 @@ impl Parser {
         false
     }
 
-    fn determine_heading(&self, parent_block: RefCell<Block>, token: &[Token], delta: usize) {
+    fn determine_heading(&self, token: &[Token], delta: usize) -> Option<Block> {
         // ATX Heading are 1 to 6 # followed by Spaces, Indents or NewLine
         if delta <= 6
             && (token.get(1).is_some_and(|second_token| {
                 second_token.kind == TokenKind::WhiteSpace || second_token.kind == TokenKind::Indent
             }) || token.get(1).is_none())
         {
-            self.push_leaf_block(
-                parent_block,
-                Block::new_leaf(
-                    LeafBlockTypes::Heading(
-                        HeadingDepth::from_usize(delta).expect("Validated heading before this"),
-                    ),
-                    ByteSpan::new(0, 0),
-                    String::new(),
+            Some(Block::new_leaf(
+                LeafBlockTypes::Heading(
+                    HeadingDepth::from_usize(delta).expect("Validated heading before this"),
                 ),
-            )
+                ByteSpan::new(0, 0),
+                String::new(),
+            ))
+        } else {
+            None
         }
     }
     fn push_leaf_block(&self, parrent_block: RefCell<Block>, block: Block) {
