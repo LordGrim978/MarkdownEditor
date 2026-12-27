@@ -335,8 +335,10 @@ impl Parser {
                     //TODO: Tables
                 }
                 TokenKind::WhiteSpace | TokenKind::Indent => {
-                    if (delta >= 4 && valid_first_token.kind == TokenKind::WhiteSpace)
-                        || valid_first_token.kind == TokenKind::Indent
+                    if let Some(Block::Leaf(b)) = to_push_blocks.last()
+                        && !(b.kind == LeafBlockTypes::Paragraph)
+                        && ((delta >= 4 && valid_first_token.kind == TokenKind::WhiteSpace)
+                            || valid_first_token.kind == TokenKind::Indent)
                     {
                         to_push_blocks.push(Block::new_leaf(
                             LeafBlockTypes::IndentedCode,

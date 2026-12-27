@@ -51,6 +51,20 @@ mod tests {
     }
 
     #[test]
+    fn fenced_paragraph() {
+        let examples = [
+            "aaa\n\nbbb",
+            "aaa\nbbb\n\nccc\nddd",
+            "aaa\n\n\n\nbbb",
+            "   aaa\n bbb",
+            "aaa\n                            bbb\n                                                             ccc",
+            "   aaa\nbbb",
+            "    aaa\nbbb",
+            "aaa       \nbbb           ",
+        ];
+    }
+
+    #[test]
     fn parse_code_block() {
         let ast = parser_string("```\n Nothing \n```");
 
