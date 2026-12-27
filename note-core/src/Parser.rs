@@ -148,7 +148,7 @@ pub enum LeafBlockTypes {
     Code,
     IndentedCode,
     Heading(HeadingDepth),
-    SetextHeading,
+    SetextHeading(HeadingDepth),
     Paragraph,
     ThematicBreak,
 }
@@ -281,15 +281,13 @@ impl Parser {
                 }
                 TokenKind::Equal => {
                     //Setext Heading by Underlining a line with
-                    if token.iter().map(|tok| tok.kind).all(TokenKind::is_equal)
-                        && !token.is_empty()
-                    {
-                        to_push_blocks.push(Block::new_leaf(
-                            LeafBlockTypes::SetextHeading,
-                            ByteSpan::from(valid_first_token),
-                            String::new(),
-                        ));
-                    }
+                    self.check_and_push_setext(
+                        &mut to_push_blocks,
+                        token,
+                        valid_first_token,
+                        TokenKind::Equal,
+                        HeadingDepth::H1,
+                    );
                 }
                 TokenKind::GreaterThan => {
                     //TODO: Blockquote
@@ -326,7 +324,7 @@ impl Parser {
                 }
                 TokenKind::Dash | TokenKind::Plus | TokenKind::Asterisk => {
                     if delta == 1 {
-                        //Onredered List Chekcing
+                        //Onordered List Chekcing
                         let next = token.get(1);
                         if let Some(next_token) = next
                             && next_token.kind == TokenKind::WhiteSpace
@@ -337,6 +335,14 @@ impl Parser {
                                 byte_span: ByteSpan::from(valid_first_token),
                                 children: vec![],
                             }));
+                        } else {
+                            self.check_and_push_setext(
+                                &mut to_push_blocks,
+                                token,
+                                valid_first_token,
+                                TokenKind::Dash,
+                                HeadingDepth::H2,
+                            );
                         }
                     } else {
                         if let Some(block) = self.is_valid_thematic_break_block(token) {
@@ -387,6 +393,23 @@ impl Parser {
             };
         }
         to_push_blocks
+    }
+
+    fn check_and_push_setext(
+        &self,
+        to_push_blocks: &mut Vec<Block>,
+        token: &[Token],
+        valid_first_token: Token,
+        to_check_kind: TokenKind,
+        heading_depth: HeadingDepth,
+    ) {
+        if token.iter().map(|tok| tok.kind).all(|t| t == to_check_kind) && !token.is_empty() {
+            to_push_blocks.push(Block::new_leaf(
+                LeafBlockTypes::SetextHeading(heading_depth),
+                ByteSpan::from(valid_first_token),
+                String::new(),
+            ));
+        }
     }
 
     fn combine_or_push_block(&self, to_push_blocks: &mut Vec<Block>, block: Block) {
