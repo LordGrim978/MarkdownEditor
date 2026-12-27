@@ -21,6 +21,18 @@ impl From<Token> for ByteSpan {
         }
     }
 }
+impl From<&[Token]> for ByteSpan {
+    fn from(value: &[Token]) -> Self {
+        if let Some(token_first) = value.first() {
+            Self {
+                start: token_first.start,
+                end: value.last().unwrap().end,
+            }
+        } else {
+            Self::new(0, 0)
+        }
+    }
+}
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 #[repr(u8)]
@@ -225,7 +237,6 @@ impl Parser {
 
     pub fn parse_block(&self, nodes: &[Token], reference_string_chars: &[char]) -> Vec<Block> {
         let mut in_code_block = InCodeBlock::None;
-        let mut last_line_empty = false;
 
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
         let mut to_push_blocks: Vec<Block> = vec![];
@@ -237,24 +248,13 @@ impl Parser {
                     ByteSpan::new(0, 0),
                     String::new(),
                 ));
-
                 continue;
             }
             // ThematicBreaks ATX Headings, SetextHeadings can have spaces before them
             let first_token = token.first();
-            if first_token.is_none() {
-                last_line_empty = true;
-                continue;
-            }
             let valid_first_token: Token = *first_token.unwrap();
             let delta = valid_first_token.end - valid_first_token.start + 1;
 
-            if in_code_block != InCodeBlock::None
-                && valid_first_token.kind != TokenKind::Backtick
-                && valid_first_token.kind != TokenKind::Tilde
-            {
-                continue;
-            }
             match valid_first_token.kind {
                 TokenKind::Hash => {
                     if let Some(block) = self.determine_heading(token, delta) {
@@ -278,7 +278,6 @@ impl Parser {
                 }
                 TokenKind::Backtick | TokenKind::Tilde => {
                     //TODO: check for Language after backtick
-                    //TODO: Seperate Tilde and Backtick into Seperate things as one cant end the other
                     if delta >= in_code_block.len_code_block() {
                         to_push_blocks.push(Block::new_leaf(
                             LeafBlockTypes::Code,
@@ -345,6 +344,18 @@ impl Parser {
                             ByteSpan::from(valid_first_token),
                             String::new(),
                         ));
+                    } else if let Some(Block::Leaf(b)) = to_push_blocks.last()
+                        && (b.kind == LeafBlockTypes::Paragraph)
+                    {
+                        self.combine_or_push_block(
+                            &mut to_push_blocks,
+                            Block::Leaf(LeafBlock {
+                                kind: LeafBlockTypes::Paragraph,
+                                byte_span: ByteSpan::from(token),
+                                text: String::new(),
+                                inline_info: vec![],
+                            }),
+                        );
                     }
                 }
                 TokenKind::LeftBracket
@@ -360,6 +371,7 @@ impl Parser {
     }
 
     fn combine_or_push_block(&self, to_push_blocks: &mut Vec<Block>, block: Block) {
+        println!("the end{to_push_blocks:?}");
         if let Some(last_block) = to_push_blocks.last()
             && block.compare_type_and_kind(last_block)
         {
@@ -388,10 +400,7 @@ impl Parser {
         if valid_thematic_break {
             Some(Block::new_leaf(
                 LeafBlockTypes::ThematicBreak,
-                ByteSpan::new(
-                    token.first().expect("Should not have Empty Slice").start,
-                    token.last().expect("Should not have Empy Slice").end,
-                ),
+                ByteSpan::from(token),
                 String::new(),
             ))
         } else {
@@ -457,10 +466,7 @@ impl Parser {
                 LeafBlockTypes::Heading(
                     HeadingDepth::from_usize(delta).expect("Validated heading before this"),
                 ),
-                ByteSpan::new(
-                    token.first().expect("Should not be Empty").start,
-                    token.last().expect("Should not be empty").end,
-                ),
+                ByteSpan::from(token),
                 String::new(),
             ))
         } else {
