@@ -13,27 +13,35 @@ impl ByteSpan {
         Self { start, end }
     }
 }
+impl From<Token> for ByteSpan {
+    fn from(value: Token) -> Self {
+        Self {
+            start: value.start,
+            end: value.end,
+        }
+    }
+}
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 #[repr(u8)]
 pub enum HeadingDepth {
-    HeadingDepth1,
-    HeadingDepth2,
-    HeadingDepth3,
-    HeadingDepth4,
-    HeadingDepth5,
-    HeadingDepth6,
+    H1,
+    H2,
+    H3,
+    H4,
+    H5,
+    H6,
 }
 
 impl HeadingDepth {
     fn from_usize(number_hash: usize) -> Option<HeadingDepth> {
         match number_hash {
-            1 => Some(HeadingDepth::HeadingDepth1),
-            2 => Some(HeadingDepth::HeadingDepth2),
-            3 => Some(HeadingDepth::HeadingDepth3),
-            4 => Some(HeadingDepth::HeadingDepth4),
-            5 => Some(HeadingDepth::HeadingDepth5),
-            6 => Some(HeadingDepth::HeadingDepth6),
+            1 => Some(HeadingDepth::H1),
+            2 => Some(HeadingDepth::H2),
+            3 => Some(HeadingDepth::H3),
+            4 => Some(HeadingDepth::H4),
+            5 => Some(HeadingDepth::H5),
+            6 => Some(HeadingDepth::H6),
             _ => None,
         }
     }
@@ -175,7 +183,9 @@ impl Parser {
         let foudn_blocks = self.parse_block(nodes, reference_string_chars);
 
         for block in foudn_blocks {
-            self.ast.push_block(block);
+            self.ast
+                .push_block(block)
+                .expect("Correct Parsing should not produce Errors");
         }
     }
 
@@ -183,16 +193,11 @@ impl Parser {
         let mut in_code_block = InCodeBlock::None;
         let mut last_line_empty = false;
 
-        let mut currently_open_block: Option<Block> = None;
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
         let mut to_push_blocks: Vec<Block> = vec![];
 
         for token in tokens_by_line {
             if token.is_empty() {
-                if let Some(now_closed_blcok) = currently_open_block {
-                    to_push_blocks.push(now_closed_blcok);
-                }
-                currently_open_block = None;
                 to_push_blocks.push(Block::new_leaf(
                     LeafBlockTypes::Break,
                     ByteSpan::new(0, 0),
@@ -202,7 +207,6 @@ impl Parser {
                 continue;
             }
             // ThematicBreaks ATX Headings, SetextHeadings can have spaces before them
-
             let first_token = token.first();
             if first_token.is_none() {
                 last_line_empty = true;
@@ -230,13 +234,13 @@ impl Parser {
                     {
                         to_push_blocks.push(Block::new_leaf(
                             LeafBlockTypes::SetextHeading,
-                            ByteSpan::new(0, 0),
+                            ByteSpan::from(valid_first_token),
                             String::new(),
                         ));
                     }
                 }
                 TokenKind::GreaterThan => {
-                    //TODO: Blockquote Continuations
+                    //TODO: Blockquote
                 }
                 TokenKind::Backtick | TokenKind::Tilde => {
                     //TODO: check for Language after backtick
@@ -244,7 +248,7 @@ impl Parser {
                     if delta >= in_code_block.len_code_block() {
                         to_push_blocks.push(Block::new_leaf(
                             LeafBlockTypes::Code,
-                            ByteSpan::new(0, 0),
+                            ByteSpan::from(valid_first_token),
                             String::new(),
                         ));
                         determine_entrance_exit_of_code_block(
@@ -255,12 +259,14 @@ impl Parser {
                     }
                 }
                 TokenKind::Text => {
-                    if !self.check_for_ordered_list(reference_string_chars, valid_first_token) {
+                    if !self.is_ordered_list(reference_string_chars, valid_first_token) {
                         to_push_blocks.push(Block::new_leaf(
                             LeafBlockTypes::Paragraph,
-                            ByteSpan::new(0, 0),
+                            ByteSpan::from(valid_first_token),
                             String::new(),
                         ));
+                    } else {
+                        todo!("Ordered List")
                     }
                 }
                 TokenKind::Dash | TokenKind::Plus | TokenKind::Asterisk => {
@@ -273,7 +279,7 @@ impl Parser {
                         {
                             to_push_blocks.push(Block::Container(ContainerBlock {
                                 kind: ContainerBlocksTypes::ListUnordered,
-                                byte_span: ByteSpan { start: 0, end: 0 },
+                                byte_span: ByteSpan::from(valid_first_token),
                                 children: vec![],
                             }));
                         }
@@ -297,7 +303,7 @@ impl Parser {
                     {
                         to_push_blocks.push(Block::new_leaf(
                             LeafBlockTypes::IndentedCode,
-                            ByteSpan::new(0, 0),
+                            ByteSpan::from(valid_first_token),
                             String::new(),
                         ));
                     }
@@ -314,11 +320,7 @@ impl Parser {
         to_push_blocks
     }
 
-    fn check_for_ordered_list(
-        &self,
-        reference_string_chars: &[char],
-        valid_first_token: Token,
-    ) -> bool {
+    fn is_ordered_list(&self, reference_string_chars: &[char], valid_first_token: Token) -> bool {
         let text = &reference_string_chars[valid_first_token.start..=valid_first_token.end];
         fn is_number_last_removed(str_slice: &[char]) -> bool {
             let mut str: String = str_slice.iter().collect();
@@ -327,21 +329,19 @@ impl Parser {
             parsed
         }
         let last: Option<char> = text.last().cloned();
-        if (Some('.') == last || Some(')') == last) && is_number_last_removed(text) {
-            todo!("self.extend_or_close_block(line_count, ContainerBlocksTypes::ListOrdered);");
-            true
-        } else {
-            false
-        }
+        (Some('.') == last || Some(')') == last) && is_number_last_removed(text)
     }
     fn is_valid_thematic_break_block(&self, token: &[Token]) -> Option<Block> {
         let valid_thematic_break = self.is_thematic_break(token);
         if valid_thematic_break {
-            return Some(Block::new_leaf(
+            Some(Block::new_leaf(
                 LeafBlockTypes::ThematicBreak,
-                ByteSpan::new(0, 0),
+                ByteSpan::new(
+                    token.first().expect("Should not have Empty Slice").start,
+                    token.last().expect("Should not have Empy Slice").end,
+                ),
                 String::new(),
-            ));
+            ))
         } else {
             None
         }
@@ -405,7 +405,10 @@ impl Parser {
                 LeafBlockTypes::Heading(
                     HeadingDepth::from_usize(delta).expect("Validated heading before this"),
                 ),
-                ByteSpan::new(0, 0),
+                ByteSpan::new(
+                    token.first().expect("Should not be Empty").start,
+                    token.last().expect("Should not be empty").end,
+                ),
                 String::new(),
             ))
         } else {
