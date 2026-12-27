@@ -240,6 +240,7 @@ impl Parser {
 
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
         let mut to_push_blocks: Vec<Block> = vec![];
+        let mut container_tokens = vec![];
 
         for token in tokens_by_line {
             if token.is_empty() {
@@ -254,6 +255,23 @@ impl Parser {
             let first_token = token.first();
             let valid_first_token: Token = *first_token.unwrap();
             let delta = valid_first_token.end - valid_first_token.start + 1;
+
+            if !container_tokens.is_empty() && valid_first_token.kind != TokenKind::GreaterThan {
+                let new_block: Vec<Token> = container_tokens
+                    .iter()
+                    .fold(Vec::new(), |acc: Vec<Token>, tok: &&[Token]| {
+                        [acc, tok.clone().into()].concat()
+                    });
+                self.combine_or_push_block(
+                    &mut to_push_blocks,
+                    Block::Container(ContainerBlock {
+                        kind: ContainerBlocksTypes::Blockquote,
+                        byte_span: ByteSpan::new(0, 0),
+                        children: self.parse_block(&new_block, reference_string_chars),
+                    }),
+                );
+                container_tokens.clear();
+            }
 
             match valid_first_token.kind {
                 TokenKind::Hash => {
@@ -275,6 +293,7 @@ impl Parser {
                 }
                 TokenKind::GreaterThan => {
                     //TODO: Blockquote
+                    container_tokens.push(token);
                 }
                 TokenKind::Backtick | TokenKind::Tilde => {
                     //TODO: check for Language after backtick
