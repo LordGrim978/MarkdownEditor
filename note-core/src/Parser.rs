@@ -70,6 +70,40 @@ impl Block {
             inline_info: vec![],
         })
     }
+    fn get_byte_span(&self) -> &ByteSpan {
+        if let Block::Leaf(b) = self {
+            &b.byte_span
+        } else if let Block::Container(b) = self {
+            &b.byte_span
+        } else {
+            panic!("Should not be Possible")
+        }
+    }
+    fn get_byte_span_mut(&mut self) -> &mut ByteSpan {
+        if let Block::Leaf(b) = self {
+            &mut b.byte_span
+        } else if let Block::Container(b) = self {
+            &mut b.byte_span
+        } else {
+            panic!("Should not be Possible")
+        }
+    }
+
+    fn compare_type_and_kind(&self, other: &Block) -> bool {
+        if let Block::Leaf(b) = self
+            && let Block::Leaf(b2) = other
+            && b.kind == b2.kind
+        {
+            true
+        } else if let Block::Container(b) = self
+            && let Block::Container(b2) = other
+            && b.kind == b2.kind
+        {
+            true
+        } else {
+            false
+        }
+    }
 
     fn push_block(&mut self, block: Block) -> Result<(), ()> {
         if let Block::Container(container) = self {
@@ -260,11 +294,14 @@ impl Parser {
                 }
                 TokenKind::Text => {
                     if !self.is_ordered_list(reference_string_chars, valid_first_token) {
-                        to_push_blocks.push(Block::new_leaf(
-                            LeafBlockTypes::Paragraph,
-                            ByteSpan::from(valid_first_token),
-                            String::new(),
-                        ));
+                        self.combine_or_push_block(
+                            &mut to_push_blocks,
+                            Block::new_leaf(
+                                LeafBlockTypes::Paragraph,
+                                ByteSpan::from(valid_first_token),
+                                String::new(),
+                            ),
+                        );
                     } else {
                         todo!("Ordered List")
                     }
@@ -318,6 +355,19 @@ impl Parser {
             };
         }
         to_push_blocks
+    }
+
+    fn combine_or_push_block(&self, to_push_blocks: &mut Vec<Block>, block: Block) {
+        if let Some(last_block) = to_push_blocks.last()
+            && block.compare_type_and_kind(last_block)
+        {
+            let mut last = to_push_blocks.pop().unwrap();
+            let span = last.get_byte_span_mut();
+            span.end = block.get_byte_span().end;
+            to_push_blocks.push(last);
+        } else {
+            to_push_blocks.push(block);
+        }
     }
 
     fn is_ordered_list(&self, reference_string_chars: &[char], valid_first_token: Token) -> bool {
