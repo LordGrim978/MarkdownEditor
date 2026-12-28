@@ -18,13 +18,13 @@ impl Default for AppState {
         let chars = fs::read_to_string(to_parse_file).unwrap();
         let lexer = note_core::OtherLexer::new(to_parse_file).expect("Valid file");
         let lexed = lexer.lex_file();
-        println!("{lexed:?}");
         let mut parser = note_core::OtherParser::new();
         parser.parse(&lexed, &chars.chars().collect::<Vec<char>>()[..]);
         let lines: Vec<String> = chars
             .lines()
             .map(|str_slice| str_slice.to_string())
             .collect();
+        info!("{:?}", parser.ast);
         info!("{:?}", lines);
         Self {
             ast: parser.ast,
@@ -63,7 +63,7 @@ fn convert_ast_to_visual(
         note_core::Block::Container(block) => {
             let node = format!("ContainerBlock at Depth {depth}: {:?}", block.kind,);
             for child in &block.children {
-                children.push(convert_ast_to_visual(&child, depth + 1, lines));
+                children.push(convert_ast_to_visual(child, depth + 1, lines));
             }
             node
         }

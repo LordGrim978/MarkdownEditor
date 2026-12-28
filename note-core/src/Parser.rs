@@ -1,4 +1,10 @@
-use std::{cell::RefCell, collections::HashSet, ops::DerefMut, rc::Rc, vec};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    ops::DerefMut,
+    rc::Rc,
+    vec,
+};
 
 use crate::Lexer::{Token, TokenKind};
 
@@ -240,7 +246,8 @@ impl Parser {
 
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
         let mut to_push_blocks: Vec<Block> = vec![];
-        let mut container_tokens = vec![];
+        let mut container_tokens: HashMap<ContainerBlocksTypes, Vec<Token>> = HashMap::new();
+        let mut last_line: Option<&[Token]> = None;
 
         for token in tokens_by_line {
             if token.is_empty() {
@@ -256,21 +263,21 @@ impl Parser {
             let valid_first_token: Token = *first_token.unwrap();
             let delta = valid_first_token.end - valid_first_token.start + 1;
 
-            if !container_tokens.is_empty() && valid_first_token.kind != TokenKind::GreaterThan {
-                let new_block: Vec<Token> = container_tokens
+            if let Some(last_line_tokens) = last_line
+                && (last_line_tokens
                     .iter()
-                    .fold(Vec::new(), |acc: Vec<Token>, tok: &&[Token]| {
-                        [acc, tok.clone().into()].concat()
-                    });
-                self.combine_or_push_block(
+                    .filter(|tok| {
+                        tok.kind != TokenKind::WhiteSpace || tok.kind != TokenKind::Indent
+                    })
+                    .collect::<Vec<_>>()
+                    .is_empty())
+            {
+                self.push_end_container(
+                    reference_string_chars,
                     &mut to_push_blocks,
-                    Block::Container(ContainerBlock {
-                        kind: ContainerBlocksTypes::Blockquote,
-                        byte_span: ByteSpan::new(0, 0),
-                        children: self.parse_block(&new_block, reference_string_chars),
-                    }),
+                    &mut container_tokens,
+                    ContainerBlocksTypes::Blockquote,
                 );
-                container_tokens.clear();
             }
 
             match valid_first_token.kind {
@@ -291,7 +298,16 @@ impl Parser {
                 }
                 TokenKind::GreaterThan => {
                     //TODO: Blockquote
-                    container_tokens.push(token);
+                    let mut cleaned_line: Vec<Token> = token.iter().cloned().skip(1).collect();
+                    cleaned_line.push(Token {
+                        kind: TokenKind::NewLine,
+                        start: 0,
+                        end: 0,
+                    });
+                    let entry = container_tokens
+                        .entry(ContainerBlocksTypes::Blockquote)
+                        .or_insert(vec![]);
+                    entry.append(&mut cleaned_line);
                 }
                 TokenKind::Backtick | TokenKind::Tilde => {
                     //TODO: check for Language after backtick
@@ -391,8 +407,38 @@ impl Parser {
                 | TokenKind::LeftParen
                 | TokenKind::RightParen => {}
             };
+            last_line = Some(token);
         }
+        self.push_end_container(
+            reference_string_chars,
+            &mut to_push_blocks,
+            &mut container_tokens,
+            ContainerBlocksTypes::Blockquote,
+        );
         to_push_blocks
+    }
+
+    fn push_end_container(
+        &self,
+        reference_string_chars: &[char],
+        to_push_blocks: &mut Vec<Block>,
+        container_tokens: &mut HashMap<ContainerBlocksTypes, Vec<Token>>,
+        container_type: ContainerBlocksTypes,
+    ) {
+        if container_tokens.get(&container_type).is_none() {
+            return;
+        }
+        to_push_blocks.push(Block::Container(ContainerBlock {
+            kind: ContainerBlocksTypes::Blockquote,
+            byte_span: ByteSpan::new(0, 0),
+            children: self.parse_block(
+                container_tokens
+                    .get(&container_type)
+                    .expect("Should have entry"),
+                reference_string_chars,
+            ),
+        }));
+        container_tokens.remove(&container_type);
     }
 
     fn check_and_push_setext(
@@ -413,7 +459,6 @@ impl Parser {
     }
 
     fn combine_or_push_block(&self, to_push_blocks: &mut Vec<Block>, block: Block) {
-        println!("the end{to_push_blocks:?}");
         if let Some(last_block) = to_push_blocks.last()
             && block.compare_type_and_kind(last_block)
         {
@@ -513,22 +558,6 @@ impl Parser {
             ))
         } else {
             None
-        }
-    }
-    fn push_leaf_block(&self, parrent_block: RefCell<Block>, block: Block) {
-        let to_edit_block: &mut Block = &mut parrent_block.borrow_mut();
-        let push_succesfull = to_edit_block.push_block(block);
-        if push_succesfull.is_err() {
-            panic!("Found Block which should not have Child but does")
-        }
-    }
-    fn push_contianer_block(&self, current_open_block: RefCell<Block>, block: Block) {
-        let push_succesfull = current_open_block.borrow_mut().push_block(block);
-        todo!();
-        //
-        //self.parse_block(nodes, reference_string_chars);
-        if push_succesfull.is_err() {
-            panic!("Found Block which should not have Child but does")
         }
     }
 }
