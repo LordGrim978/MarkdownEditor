@@ -219,8 +219,8 @@ pub struct Parser {
     pub ast: Block,
 }
 
-impl Parser {
-    pub fn new() -> Self {
+impl Default for Parser {
+    fn default() -> Self {
         Self {
             ast: {
                 Block::Container(ContainerBlock {
@@ -231,6 +231,9 @@ impl Parser {
             },
         }
     }
+}
+
+impl Parser {
     pub fn parse(&mut self, nodes: &[Token], reference_string_chars: &[char]) {
         let foudn_blocks = self.parse_block(nodes, reference_string_chars);
 
@@ -304,6 +307,7 @@ impl Parser {
                         start: 0,
                         end: 0,
                     });
+                    println!("{cleaned_line:?}");
                     let entry = container_tokens
                         .entry(ContainerBlocksTypes::Blockquote)
                         .or_insert(vec![]);
@@ -330,7 +334,7 @@ impl Parser {
                             &mut to_push_blocks,
                             Block::new_leaf(
                                 LeafBlockTypes::Paragraph,
-                                ByteSpan::from(valid_first_token),
+                                ByteSpan::from(token),
                                 String::new(),
                             ),
                         );

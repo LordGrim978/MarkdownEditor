@@ -5,7 +5,7 @@ mod tests {
     fn parser_string(string: &str) -> Block {
         let lexer = crate::Lexer::Lexer::new_from_str(string.to_string());
 
-        let mut parser = Parser::Parser::new();
+        let mut parser = Parser::Parser::default();
         let lexer_ouput = lexer.lex_file();
 
         parser.parse(&lexer_ouput, &string.chars().collect::<Vec<_>>()[..]);

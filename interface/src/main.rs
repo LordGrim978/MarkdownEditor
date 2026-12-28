@@ -18,7 +18,7 @@ impl Default for AppState {
         let chars = fs::read_to_string(to_parse_file).unwrap();
         let lexer = note_core::OtherLexer::new(to_parse_file).expect("Valid file");
         let lexed = lexer.lex_file();
-        let mut parser = note_core::OtherParser::new();
+        let mut parser = note_core::OtherParser::default();
         parser.parse(&lexed, &chars.chars().collect::<Vec<char>>()[..]);
         let lines: Vec<String> = chars
             .lines()
