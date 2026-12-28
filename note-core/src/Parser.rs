@@ -291,13 +291,11 @@ impl Parser {
                 }
                 TokenKind::Equal => {
                     //Setext Heading by Underlining a line with
-                    self.check_and_push_setext(
-                        &mut to_push_blocks,
-                        token,
-                        valid_first_token,
-                        TokenKind::Equal,
-                        HeadingDepth::H1,
-                    );
+                    if let Some(block) =
+                        self.is_setext(token, valid_first_token, TokenKind::Equal, HeadingDepth::H1)
+                    {
+                        to_push_blocks.push(block);
+                    };
                 }
                 TokenKind::GreaterThan => {
                     //TODO: Blockquote
@@ -343,6 +341,7 @@ impl Parser {
                     }
                 }
                 TokenKind::Dash | TokenKind::Plus | TokenKind::Asterisk => {
+                    let mut is_list = false;
                     if delta == 1 {
                         //Onordered List Chekcing
                         let next = token.get(1);
@@ -355,17 +354,18 @@ impl Parser {
                                 byte_span: ByteSpan::from(valid_first_token),
                                 children: vec![],
                             }));
-                        } else {
-                            self.check_and_push_setext(
-                                &mut to_push_blocks,
-                                token,
-                                valid_first_token,
-                                TokenKind::Dash,
-                                HeadingDepth::H2,
-                            );
+                            is_list = true;
                         }
-                    } else {
-                        if let Some(block) = self.is_valid_thematic_break_block(token) {
+                    }
+                    if !is_list {
+                        if let Some(block) = self.is_setext(
+                            token,
+                            valid_first_token,
+                            TokenKind::Dash,
+                            HeadingDepth::H2,
+                        ) {
+                            to_push_blocks.push(block);
+                        } else if let Some(block) = self.is_valid_thematic_break_block(token) {
                             to_push_blocks.push(block);
                         }
                     }
@@ -445,20 +445,21 @@ impl Parser {
         container_tokens.remove(&container_type);
     }
 
-    fn check_and_push_setext(
+    fn is_setext(
         &self,
-        to_push_blocks: &mut Vec<Block>,
         token: &[Token],
         valid_first_token: Token,
         to_check_kind: TokenKind,
         heading_depth: HeadingDepth,
-    ) {
+    ) -> Option<Block> {
         if token.iter().map(|tok| tok.kind).all(|t| t == to_check_kind) && !token.is_empty() {
-            to_push_blocks.push(Block::new_leaf(
+            Some(Block::new_leaf(
                 LeafBlockTypes::SetextHeading(heading_depth),
                 ByteSpan::from(valid_first_token),
                 String::new(),
-            ));
+            ))
+        } else {
+            None
         }
     }
 
