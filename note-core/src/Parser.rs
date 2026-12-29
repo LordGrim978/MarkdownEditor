@@ -249,7 +249,7 @@ impl Parser {
 
         let tokens_by_line = nodes.split(|token| token.kind == TokenKind::NewLine);
         let mut to_push_blocks: Vec<Block> = vec![];
-        let mut container_tokens: HashMap<ContainerBlocksTypes, Vec<Token>> = HashMap::new();
+        let mut container_tokens: Vec<Token> = vec![];
         let mut last_line: Option<&[Token]> = None;
 
         for token in tokens_by_line {
@@ -263,8 +263,16 @@ impl Parser {
             }
             // ThematicBreaks ATX Headings, SetextHeadings can have spaces before them
             let first_token = token.first();
-            let valid_first_token: Token = *first_token.unwrap();
+            let mut valid_first_token: Token = *first_token.unwrap();
             let delta = valid_first_token.end - valid_first_token.start + 1;
+
+            // Initial WhiteSpace gets Skipped if shorter than 4 Spaces
+            if let Some(next_tok) = token.get(1)
+                && valid_first_token.kind == TokenKind::WhiteSpace
+                && delta <= 3
+            {
+                valid_first_token = *next_tok;
+            }
 
             if let Some(last_line_tokens) = last_line
                 && (last_line_tokens
@@ -305,11 +313,7 @@ impl Parser {
                         start: 0,
                         end: 0,
                     });
-                    println!("{cleaned_line:?}");
-                    let entry = container_tokens
-                        .entry(ContainerBlocksTypes::Blockquote)
-                        .or_insert(vec![]);
-                    entry.append(&mut cleaned_line);
+                    container_tokens.append(&mut cleaned_line);
                 }
                 TokenKind::Backtick | TokenKind::Tilde => {
                     //TODO: check for Language after backtick
@@ -426,23 +430,18 @@ impl Parser {
         &self,
         reference_string_chars: &[char],
         to_push_blocks: &mut Vec<Block>,
-        container_tokens: &mut HashMap<ContainerBlocksTypes, Vec<Token>>,
+        container_tokens: &mut Vec<Token>,
         container_type: ContainerBlocksTypes,
     ) {
-        if container_tokens.get(&container_type).is_none() {
+        if !container_tokens.is_empty() {
             return;
         }
         to_push_blocks.push(Block::Container(ContainerBlock {
-            kind: ContainerBlocksTypes::Blockquote,
-            byte_span: ByteSpan::new(0, 0),
-            children: self.parse_block(
-                container_tokens
-                    .get(&container_type)
-                    .expect("Should have entry"),
-                reference_string_chars,
-            ),
+            kind: container_type,
+            byte_span: ByteSpan::from(&container_tokens[..]),
+            children: self.parse_block(container_tokens, reference_string_chars),
         }));
-        container_tokens.remove(&container_type);
+        container_tokens.clear();
     }
 
     fn is_setext(
