@@ -1,12 +1,6 @@
-use std::{
-    cell::RefCell,
-    collections::{HashMap, HashSet},
-    ops::DerefMut,
-    rc::Rc,
-    vec,
-};
+use std::{collections::HashSet, vec};
 
-use crate::Lexer::{Token, TokenKind};
+use crate::lexer::{Token, TokenKind};
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 pub struct ByteSpan {
@@ -433,7 +427,7 @@ impl Parser {
         container_tokens: &mut Vec<Token>,
         container_type: ContainerBlocksTypes,
     ) {
-        if !container_tokens.is_empty() {
+        if container_tokens.is_empty() {
             return;
         }
         to_push_blocks.push(Block::Container(ContainerBlock {

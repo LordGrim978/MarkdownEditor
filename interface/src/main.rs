@@ -16,9 +16,9 @@ impl Default for AppState {
     fn default() -> Self {
         let to_parse_file = "markdown_simple.md";
         let chars = fs::read_to_string(to_parse_file).unwrap();
-        let lexer = note_core::OtherLexer::new(to_parse_file).expect("Valid file");
+        let lexer = note_core::Lexer::new(to_parse_file).expect("Valid file");
         let lexed = lexer.lex_file();
-        let mut parser = note_core::OtherParser::default();
+        let mut parser = note_core::Parser::default();
         parser.parse(&lexed, &chars.chars().collect::<Vec<char>>()[..]);
         let lines: Vec<String> = chars
             .lines()

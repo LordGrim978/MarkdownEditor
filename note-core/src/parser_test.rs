@@ -1,11 +1,11 @@
 #[cfg(test)]
 mod tests {
-    use crate::{Block, Parser};
+    use crate::{Block, block_parser};
 
     fn parser_string(string: &str) -> Block {
-        let lexer = crate::Lexer::Lexer::new_from_str(string.to_string());
+        let lexer = crate::lexer::Lexer::new_from_str(string.to_string());
 
-        let mut parser = Parser::Parser::default();
+        let mut parser = block_parser::Parser::default();
         let lexer_ouput = lexer.lex_file();
 
         parser.parse(&lexer_ouput, &string.chars().collect::<Vec<_>>()[..]);
@@ -46,6 +46,36 @@ mod tests {
     }
 
     #[test]
+    fn atx_heading() {
+        let examples = [
+            "# foo\n## foo\n### foo\n#### foo\n##### foo\n###### foo",
+            "####### foo",
+            "#5 bolt\n\n#hashtag",
+            "\\## foo",
+            "# foo *bar* \\*baz\\* ",
+            "#                            foo                                     ",
+            " ### foo\n  ## foo\n   # foo",
+            "    # foo",
+            "foo\n    # bar",
+            "## foo ##\n  ###   bar    ####",
+            "# foo ###############################",
+            "##### foo ##",
+            "### foo ###                    ",
+            "### foo ### b",
+            "# foo#",
+            "### foo \\###\n## foo #\\##\n### foo ##\\#",
+            "****\n## foo\n****",
+            "Foo bar\n# baz\nBar foo",
+            "## \n# \n### ###",
+        ];
+
+        for example in examples {
+            let ast = parser_string(example);
+        }
+        assert_eq!(2, 1);
+    }
+
+    #[test]
     fn fenced_code_blocks() {
         let examples = ["```\n<\n >\n```"];
     }
@@ -75,16 +105,6 @@ mod tests {
     #[test]
     fn parse_blockquote() {
         let ast = parser_string("> This is some text \n This Continues \n\n Now no BlockQuote");
-
-        println!("{:?}", ast);
-
-        assert_eq!(2, 1)
-    }
-    #[test]
-    fn parse_headings() {
-        let ast = parser_string(
-            "# Heading 1 \n## Heading 2 \n### Heading 3 \n### Heading 4 \n##### Heading 5 \n###### Heading 6 \n",
-        );
 
         println!("{:?}", ast);
 
