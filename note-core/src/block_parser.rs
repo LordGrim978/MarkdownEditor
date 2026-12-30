@@ -125,14 +125,6 @@ impl Block {
             Err(())
         }
     }
-
-    fn new_empty_container(kind: ContainerBlocksTypes, byte_span: ByteSpan) -> Block {
-        Block::Container(ContainerBlock {
-            kind,
-            byte_span,
-            children: vec![],
-        })
-    }
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
@@ -300,8 +292,12 @@ impl Parser {
                     };
                 }
                 TokenKind::GreaterThan => {
-                    //TODO: Blockquote
-                    let mut cleaned_line: Vec<Token> = token.iter().cloned().skip(1).collect();
+                    let mut cleaned_line: Vec<Token> = token.to_vec();
+                    if delta == 1 {
+                        cleaned_line.remove(0);
+                    } else {
+                        cleaned_line[0].start += 1;
+                    }
                     cleaned_line.push(Token {
                         kind: TokenKind::NewLine,
                         start: 0,
@@ -341,11 +337,11 @@ impl Parser {
                 TokenKind::Dash | TokenKind::Plus | TokenKind::Asterisk => {
                     let mut is_list = false;
                     if delta == 1 {
-                        //Onordered List Chekcing
+                        //Onordered List Checking
                         let next = token.get(1);
                         if let Some(next_token) = next
                             && next_token.kind == TokenKind::WhiteSpace
-                            && (next_token.end - next_token.start) == 0
+                            && (next_token.end - next_token.start + 1) <= 3
                         {
                             to_push_blocks.push(Block::Container(ContainerBlock {
                                 kind: ContainerBlocksTypes::ListUnordered,
@@ -418,6 +414,30 @@ impl Parser {
             ContainerBlocksTypes::Blockquote,
         );
         to_push_blocks
+    }
+
+    fn determine_indent(line: Vec<Token>) -> usize {
+        let mut indent = 0;
+        for token in line {
+            if token.kind != TokenKind::WhiteSpace || token.kind == TokenKind::Indent {
+                return indent;
+            }
+            let delta = token.end - token.start + 1;
+            if token.kind == TokenKind::WhiteSpace {
+                indent += delta * 4;
+            } else {
+                indent += delta;
+            }
+        }
+        indent
+    }
+    fn determine_list_items(tokens: &[Token], start_indent: usize) -> Vec<Block> {
+        let lines: Vec<Vec<Token>> = tokens
+            .split(|tok| tok.kind == TokenKind::NewLine)
+            .map(|tok| Into::<Vec<Token>>::into(tok.clone()))
+            .collect();
+
+        return vec![];
     }
 
     fn push_end_container(
@@ -523,21 +543,6 @@ impl Parser {
         }
 
         true
-    }
-    fn is_indented_code_block(&mut self, token: &[Token]) -> bool {
-        let first = token.first();
-        //A thematic_break may start with up to 3 Spaces
-        if let Some(first_token) = first {
-            if first_token.kind == TokenKind::WhiteSpace
-                && (first_token.end - first_token.start + 1) >= 4
-            {
-                return true;
-            }
-            if first_token.kind == TokenKind::Indent {
-                return true;
-            }
-        }
-        false
     }
 
     fn determine_heading(&self, token: &[Token], delta: usize) -> Option<Block> {
