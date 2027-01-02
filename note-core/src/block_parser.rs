@@ -238,7 +238,7 @@ impl Parser {
         let mut container_tokens: Vec<Token> = vec![];
         let mut last_line: Option<&[Token]> = None;
 
-        for token in tokens_by_line {
+        for (line, token) in tokens_by_line.enumerate() {
             if token.is_empty() {
                 to_push_blocks.push(Block::new_leaf(
                     LeafBlockTypes::Break,
@@ -250,12 +250,11 @@ impl Parser {
             // ThematicBreaks ATX Headings, SetextHeadings can have spaces before them
             let first_token = token.first();
             let mut valid_first_token: Token = *first_token.unwrap();
-            let delta = valid_first_token.end - valid_first_token.start + 1;
 
             // Initial WhiteSpace gets Skipped if shorter than 4 Spaces
             if let Some(next_tok) = token.get(1)
                 && valid_first_token.kind == TokenKind::WhiteSpace
-                && delta <= 3
+                && valid_first_token.delta() <= 3
             {
                 valid_first_token = *next_tok;
             }
@@ -279,7 +278,7 @@ impl Parser {
 
             match valid_first_token.kind {
                 TokenKind::Hash => {
-                    if let Some(block) = self.determine_heading(token, delta) {
+                    if let Some(block) = self.determine_heading(token, valid_first_token.delta()) {
                         to_push_blocks.push(block);
                     }
                 }
@@ -293,7 +292,7 @@ impl Parser {
                 }
                 TokenKind::GreaterThan => {
                     let mut cleaned_line: Vec<Token> = token.to_vec();
-                    if delta == 1 {
+                    if valid_first_token.delta() == 1 {
                         cleaned_line.remove(0);
                     } else {
                         cleaned_line[0].start += 1;
@@ -307,7 +306,7 @@ impl Parser {
                 }
                 TokenKind::Backtick | TokenKind::Tilde => {
                     //TODO: check for Language after backtick
-                    if delta >= in_code_block.len_code_block() {
+                    if valid_first_token.delta() >= in_code_block.len_code_block() {
                         to_push_blocks.push(Block::new_leaf(
                             LeafBlockTypes::Code,
                             ByteSpan::from(valid_first_token),
@@ -316,7 +315,7 @@ impl Parser {
                         determine_entrance_exit_of_code_block(
                             &mut in_code_block,
                             valid_first_token.kind,
-                            delta,
+                            valid_first_token.delta(),
                         );
                     }
                 }
@@ -336,17 +335,19 @@ impl Parser {
                 }
                 TokenKind::Dash | TokenKind::Plus | TokenKind::Asterisk => {
                     let mut is_list = false;
-                    if delta == 1 {
+                    if valid_first_token.delta() == 1 {
                         //Onordered List Checking
                         let next = token.get(1);
                         if let Some(next_token) = next
                             && next_token.kind == TokenKind::WhiteSpace
-                            && (next_token.end - next_token.start + 1) <= 3
+                            && (next_token.delta()) <= 3
                         {
+                            let indent = self.determine_indent(token);
+                            let child_lines = self.determine_list_lines(nodes, indent, line);
                             to_push_blocks.push(Block::Container(ContainerBlock {
                                 kind: ContainerBlocksTypes::ListUnordered,
                                 byte_span: ByteSpan::from(valid_first_token),
-                                children: vec![],
+                                children: self.parse_block(&child_lines, reference_string_chars),
                             }));
                             is_list = true;
                         }
@@ -375,7 +376,8 @@ impl Parser {
                 TokenKind::WhiteSpace | TokenKind::Indent => {
                     if let Some(Block::Leaf(b)) = to_push_blocks.last()
                         && !(b.kind == LeafBlockTypes::Paragraph)
-                        && ((delta >= 4 && valid_first_token.kind == TokenKind::WhiteSpace)
+                        && ((valid_first_token.delta() >= 4
+                            && valid_first_token.kind == TokenKind::WhiteSpace)
                             || valid_first_token.kind == TokenKind::Indent)
                     {
                         to_push_blocks.push(Block::new_leaf(
@@ -416,7 +418,7 @@ impl Parser {
         to_push_blocks
     }
 
-    fn determine_indent(line: Vec<Token>) -> usize {
+    fn determine_indent(&self, line: &[Token]) -> usize {
         let mut indent = 0;
         for token in line {
             if token.kind != TokenKind::WhiteSpace || token.kind == TokenKind::Indent {
@@ -431,13 +433,40 @@ impl Parser {
         }
         indent
     }
-    fn determine_list_items(tokens: &[Token], start_indent: usize) -> Vec<Block> {
+    fn determine_list_lines(
+        &self,
+        tokens: &[Token],
+        start_indent: usize,
+        start_line: usize,
+    ) -> Vec<Token> {
         let lines: Vec<Vec<Token>> = tokens
             .split(|tok| tok.kind == TokenKind::NewLine)
-            .map(|tok| Into::<Vec<Token>>::into(tok.clone()))
+            .map(|tok| Into::<Vec<Token>>::into(tok))
             .collect();
+        let remianing_lines = lines.iter().skip(start_line);
+        let lines_until_indent: Vec<Vec<Token>> = remianing_lines
+            .take_while(|line| self.determine_indent(line) >= start_indent)
+            .map(|tok| tok.clone())
+            .collect();
+        let mut lines_merged = Vec::with_capacity(lines_until_indent.len() * 5);
+        for mut lines in lines_until_indent {
+            lines_merged.append(&mut lines);
+            lines_merged.push(Token::new(TokenKind::NewLine, 0, 0));
+        }
 
-        return vec![];
+        lines_merged
+    }
+
+    fn is_ordered_list(&self, reference_string_chars: &[char], valid_first_token: Token) -> bool {
+        let text = &reference_string_chars[valid_first_token.start..=valid_first_token.end];
+        fn is_number_last_removed(str_slice: &[char]) -> bool {
+            let mut str: String = str_slice.iter().collect();
+            str.remove(str.len() - 1);
+            let parsed: bool = str.parse::<i32>().is_ok();
+            parsed
+        }
+        let last: Option<char> = text.last().cloned();
+        (Some('.') == last || Some(')') == last) && is_number_last_removed(text)
     }
 
     fn push_end_container(
@@ -487,18 +516,6 @@ impl Parser {
         } else {
             to_push_blocks.push(block);
         }
-    }
-
-    fn is_ordered_list(&self, reference_string_chars: &[char], valid_first_token: Token) -> bool {
-        let text = &reference_string_chars[valid_first_token.start..=valid_first_token.end];
-        fn is_number_last_removed(str_slice: &[char]) -> bool {
-            let mut str: String = str_slice.iter().collect();
-            str.remove(str.len() - 1);
-            let parsed: bool = str.parse::<i32>().is_ok();
-            parsed
-        }
-        let last: Option<char> = text.last().cloned();
-        (Some('.') == last || Some(')') == last) && is_number_last_removed(text)
     }
     fn is_valid_thematic_break_block(&self, token: &[Token]) -> Option<Block> {
         let valid_thematic_break = self.is_thematic_break(token);

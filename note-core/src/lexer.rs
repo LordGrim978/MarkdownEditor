@@ -46,6 +46,9 @@ impl Token {
     pub fn new(kind: TokenKind, start: usize, end: usize) -> Self {
         Self { kind, start, end }
     }
+    pub fn delta(&self) -> usize {
+        self.end - self.start + 1
+    }
 }
 
 #[derive(Debug, Error)]
